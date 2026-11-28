@@ -2,6 +2,8 @@
 
 A native Android (Kotlin + Jetpack Compose) chat client for LLM roleplay and chat, built around single characters, group chats, and quick characters. All chat content, character data, and backups use local AES-256-GCM encryption with keys held in the Android Keystore.
 
+Discord: https://discord.gg/z6UnsTFHZ7
+
 ## Stack
 
 - **UI:** Jetpack Compose + Material 3, Coil 3
