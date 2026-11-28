@@ -16,9 +16,12 @@ resolve_ndk() {
   if [[ -n "${ANDROID_NDK_HOME:-}" ]]; then echo "$ANDROID_NDK_HOME"; return; fi
   if [[ -n "${ANDROID_NDK_ROOT:-}" ]]; then echo "$ANDROID_NDK_ROOT"; return; fi
   local sdk=""
-  if [[ -f "$ROOT/android/local.properties" ]]; then
-    sdk="$(sed -n 's/^sdk\.dir=//p' "$ROOT/android/local.properties" | tr -d '\r')"
-  fi
+  for props in "$ROOT/local.properties" "$ROOT/android/local.properties"; do
+    if [[ -f "$props" ]]; then
+      sdk="$(sed -n 's/^sdk\.dir=//p' "$props" | tr -d '\r')"
+      if [[ -n "$sdk" ]]; then break; fi
+    fi
+  done
   if [[ -z "$sdk" && -n "${ANDROID_HOME:-}" ]]; then sdk="$ANDROID_HOME"; fi
   if [[ -z "$sdk" ]]; then sdk="$HOME/Android/Sdk"; fi
   echo "$sdk/ndk/$NDK_VERSION"
@@ -86,21 +89,33 @@ build_abi armeabi-v7a -DGGML_LLAMAFILE=OFF
 package_abi arm64-v8a
 package_abi armeabi-v7a
 
-node - "$OUT" "$LLAMA_TAG" "$RUNTIME_VERSION" <<'END'
-const crypto = require('crypto')
-const fs = require('fs')
-const path = require('path')
-const [out, llamaTag, version] = process.argv.slice(2)
-const manifest = { version: Number(version), llamaTag, generated: new Date().toISOString(), abis: {} }
-for (const abi of fs.readdirSync(out)) {
-  const dir = path.join(out, abi)
-  if (!fs.statSync(dir).isDirectory() || abi === 'upload') continue
-  manifest.abis[abi] = fs.readdirSync(dir).sort().map(name => {
-    const bytes = fs.readFileSync(path.join(dir, name))
-    return { name, bytes: bytes.length, sha256: crypto.createHash('sha256').update(bytes).digest('hex') }
-  })
+python3 - "$OUT" "$LLAMA_TAG" "$RUNTIME_VERSION" <<'END'
+from datetime import datetime, timezone
+import hashlib, json, os, sys
+
+out, llama_tag, version = sys.argv[1:4]
+abis = {}
+for abi in sorted(os.listdir(out)):
+    d = os.path.join(out, abi)
+    if not os.path.isdir(d) or abi == "upload":
+        continue
+    abis[abi] = [
+        {
+            "name": name,
+            "bytes": os.path.getsize(os.path.join(d, name)),
+            "sha256": hashlib.sha256(open(os.path.join(d, name), "rb").read()).hexdigest(),
+        }
+        for name in sorted(os.listdir(d))
+    ]
+manifest = {
+    "version": int(version),
+    "llamaTag": llama_tag,
+    "generated": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    "abis": abis,
 }
-fs.writeFileSync(path.join(out, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n')
+with open(os.path.join(out, "manifest.json"), "w") as f:
+    json.dump(manifest, f, indent=2)
+    f.write("\n")
 END
 
 echo "runtime v$RUNTIME_VERSION ($LLAMA_TAG) written to $OUT"
