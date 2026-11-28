@@ -1,50 +1,30 @@
 # Bucket
 
-A React Native chat client for LLM roleplay and chat, built around single characters, group chats, and quick characters. All chat content and character data is stored encrypted in a local SQLite database (AES-256-GCM, key held in the OS keychain).
+A native Android (Kotlin + Jetpack Compose) chat client for LLM roleplay and chat, built around single characters, group chats, and quick characters. All chat content, character data, and backups use local AES-256-GCM encryption with keys held in the Android Keystore.
 
-## Dependencies
+## Stack
 
-- react / react-native: the app itself
-- zustand: session, message, and settings state
-- react-native-nitro-sqlite: encrypted local database
-- react-native-keychain: stores the AES-GCM database key
-- @react-navigation/native, bottom-tabs, native-stack: menu, chat, and settings screens
-- react-native-reanimated (+ worklets/yoga-layout): sheet and picker animations
-- react-native-image-picker: character and quick character icons
-- react-native-safe-area-context / react-native-screens: window insets and screen transitions
-- react-native-fs: .buk backup file handling
-- react-native-get-random-values: random ids and keys
-- react-native-clipboard/clipboard: copy
-- @react-native-community/blur: frosted look behind the composer
-- axios: non streaming provider calls (streaming runs over XMLHttpRequest in src/Endpoint.ts)
-- js-tiktoken: token counting for prompt and history cutting
-- jszip / pako: .buk backup export and import
+- **UI:** Jetpack Compose + Material 3, Coil 3
+- **Database:** Room + SQLite (`user_version 19`, AES-256-GCM field encryption)
+- **Networking:** OkHttp 5 SSE streaming, OpenAI-compatible chat completions & embeddings
+- **On-device embeddings:** JNI bridge to `llama.cpp` (CPU runtime downloaded on demand)
+- **Migration:** In-place import from Bucket 1.x (`files/bucket` + Android Keystore keys)
 
 ## Prerequisites
 
-- Node.js >= 22.11.0
-- React Native development environment ([setup guide](https://reactnative.dev/docs/set-up-your-environment))
+- JDK 21
+- Android SDK (`compileSdk` 37, `build-tools` 36.0.0)
+- Android NDK `27.0.12077973` + CMake `3.22.1`
 
-## Build
-
-```sh
-npm install
-
-# Start Metro
-npm start
-
-# In a new terminal:
-npm run android
-```
-
-## Test
+## Build & Test
 
 ```sh
-npm test
-```
+# Run unit tests and assemble debug APKs
+./gradlew :app:testDebugUnitTest :app:assembleDebug
 
-## Lint
+# Install side-by-side debug build (com.bucket.next)
+./gradlew :app:installDebug
 
-```sh
-npm run lint
+# Build minified release APKs (arm64-v8a and armeabi-v7a)
+./gradlew :app:assembleRelease
 ```

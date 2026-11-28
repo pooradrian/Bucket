@@ -12,47 +12,38 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 45
     env:
       KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
+          java-version: 21
 
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: Install Android SDK extras
+      - name: Install Android SDK & NDK
         run: |
           SDKMANAGER=$(command -v sdkmanager || echo "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager")
           yes | "$SDKMANAGER" --licenses > /dev/null || true
-          "$SDKMANAGER" "ndk;27.0.12077973" "cmake;3.22.1" "platforms;android-37.0" "build-tools;36.0.0" > /dev/null
+          "$SDKMANAGER" "platforms;android-37.0" "build-tools;36.0.0" "ndk;27.0.12077973" "cmake;3.22.1" > /dev/null
 
       - name: Decode release keystore
         if: env.KEYSTORE_B64 != ''
         env:
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEYSTORE_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
-          echo "$KEYSTORE_B64" | base64 -d > android/release.keystore
+          echo "$KEYSTORE_B64" | base64 -d > release.keystore
           printf 'storeFile=release.keystore\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
-            "$KEYSTORE_PASSWORD" "$KEY_ALIAS" "$KEY_PASSWORD" > android/keystore.properties
+            "$KEYSTORE_PASSWORD" "$KEY_ALIAS" "$KEY_PASSWORD" > keystore.properties
 
-      - name: Install npm dependencies
-        run: npm ci
-
-      - name: Build release APK
-        run: ./gradlew assembleRelease
-        working-directory: android
+      - name: Run unit tests and build release APKs
+        run: ./gradlew :app:testDebugUnitTest :app:assembleRelease --no-daemon
 
       - name: Prepare APKs
         id: apk
@@ -60,9 +51,9 @@ jobs:
           if [[ "$GITHUB_REF" == refs/tags/* ]]; then
             base="Bucket-$GITHUB_REF_NAME"
           else
-            base="Bucket-v$(node -p "require('./package.json').version")-${GITHUB_SHA::7}"
+            base="Bucket-v$(grep -m1 'versionName' app/build.gradle.kts | cut -d'"' -f2)-${GITHUB_SHA::7}"
           fi
-          mapfile -t apks < <(find android/app/build/outputs -name '*.apk')
+          mapfile -t apks < <(find app/build/outputs/apk/release -name '*.apk')
           echo "found ${#apks[@]} APK(s):"
           printf '  %s\n' "${apks[@]}"
           if ((${#apks[@]} == 0)); then exit 1; fi
@@ -93,5 +84,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" "${{ steps.apk.outputs.base }}"-*.apk --title "$GITHUB_REF_NAME" --generate-notes \
+          gh release create "$GITHUB_REF_NAME" "${{ steps.apk.outputs.base }}"-*.apk --title "$GITHUB_REF_NAME" --prerelease --generate-notes \
             || gh release upload "$GITHUB_REF_NAME" "${{ steps.apk.outputs.base }}"-*.apk --clobber
