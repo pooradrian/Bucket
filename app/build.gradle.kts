@@ -32,8 +32,8 @@ android {
         applicationId = "com.bucket"
         minSdk = 24
         targetSdk = 37
-        versionCode = providers.gradleProperty("versionCode").orNull?.toInt() ?: 20000
-        versionName = "2.0.0"
+        versionCode = providers.gradleProperty("versionCode").orNull?.toInt() ?: 20001
+        versionName = "2.0.1"
         if (arm64Only) {
             ndk {
                 abiFilters += "arm64-v8a"
