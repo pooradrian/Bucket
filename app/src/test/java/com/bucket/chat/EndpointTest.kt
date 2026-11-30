@@ -56,6 +56,7 @@ class EndpointTest {
     private fun accumulate(vararg lines: String): String {
         val acc = StreamAccumulator({})
         for (l in lines) if (acc.handleLine(l)) break
+        acc.finish()
         return acc.content.toString()
     }
 
@@ -148,6 +149,24 @@ class EndpointTest {
             assertEquals("/v1/chat/completions", recorded.url.encodedPath)
             val err = assertThrows(EndpointException::class.java) { runBlocking { e.stream(req, "", "hi") {} } }
             assertEquals("""API error 401: {"error":"bad key"}""", err.message)
+        }
+    }
+
+    @Test fun reasoningOnlyStreamClosesThinkTagOnCompletion() = runBlocking {
+        assertEquals("<think>only thought</think>", accumulate("""data: {"choices":[{"delta":{"reasoning_content":"only thought"}}]}"""))
+        MockWebServer().use { server ->
+            server.enqueue(
+                MockResponse.Builder().addHeader("Content-Type", "text/event-stream").body(
+                    "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"hmm\"}}]}\n\n" +
+                        "data: [DONE]\n\n",
+                ).build(),
+            )
+            server.start()
+            val req = e.buildRequest(turns, EndpointConfig(server.url("/").toString(), model = "m"))
+            val tokens = mutableListOf<String>()
+            val res = e.stream(req, "k", "hi") { tokens += it }
+            assertEquals("<think>hmm</think>", res.content)
+            assertEquals(listOf("<think>", "hmm", "</think>"), tokens)
         }
     }
 

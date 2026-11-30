@@ -154,6 +154,7 @@ class Endpoint(
                         val line = source.readUtf8Line() ?: break
                         if (acc.handleLine(line)) break
                     }
+                    acc.finish()
                 } catch (e: SocketTimeoutException) {
                     throw EndpointException("Network error: no data from the server for ${READ_TIMEOUT_S / 60} minutes${acc.cutOffNote()}")
                 } catch (e: IOException) {
@@ -353,6 +354,13 @@ class StreamAccumulator(private val onToken: (String) -> Unit, private val t0: L
             thinkClosed = true
         }
         emit(text)
+    }
+
+    fun finish() {
+        if (thinkOpened && !thinkClosed) {
+            emit("</think>")
+            thinkClosed = true
+        }
     }
 
     fun cutOffNote() = if (content.isNotEmpty()) " (the reply was cut off)" else ""
