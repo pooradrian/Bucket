@@ -74,11 +74,29 @@ interface ChatDao {
     @Query("UPDATE chat_sessions SET last_reply_character_id = :characterId WHERE id = :sessionId")
     suspend fun setLastReplyCharacterId(sessionId: String, characterId: String)
 
-    @Query("SELECT * FROM chat_messages WHERE session_id = :sessionId ORDER BY seq ASC, rowid ASC")
-    fun observeMessages(sessionId: String): Flow<List<ChatMessageEntity>>
+    @Query(
+        """SELECT id, session_id, role, content, timestamp, variants, (request_info <> '') AS has_request_info,
+                  thinking_ms, character_id, speaker_name, attachments
+           FROM chat_messages WHERE session_id = :sessionId ORDER BY seq ASC, rowid ASC""",
+    )
+    fun observeMessages(sessionId: String): Flow<List<ChatMessageRow>>
 
-    @Query("SELECT * FROM chat_messages WHERE session_id = :sessionId ORDER BY seq ASC, rowid ASC")
-    suspend fun messages(sessionId: String): List<ChatMessageEntity>
+    @Query(
+        """SELECT id, session_id, role, content, timestamp, variants, (request_info <> '') AS has_request_info,
+                  thinking_ms, character_id, speaker_name, attachments
+           FROM chat_messages WHERE session_id = :sessionId ORDER BY seq ASC, rowid ASC""",
+    )
+    suspend fun messages(sessionId: String): List<ChatMessageRow>
+
+    @Query(
+        """SELECT id, session_id, role, content, timestamp, variants, (request_info <> '') AS has_request_info,
+                  thinking_ms, character_id, speaker_name, attachments
+           FROM chat_messages WHERE id = :id""",
+    )
+    suspend fun message(id: String): ChatMessageRow?
+
+    @Query("SELECT request_info FROM chat_messages WHERE id = :id")
+    suspend fun requestInfo(id: String): String?
 
     @androidx.room.Insert
     suspend fun insertSession(session: ChatSessionEntity)
@@ -239,6 +257,20 @@ interface ChatDao {
     )
     suspend fun memoriesMissingVector(scopeId: String, vectorKey: String, limit: Int): List<MemoryEntity>
 }
+
+data class ChatMessageRow(
+    val id: String,
+    val session_id: String,
+    val role: String,
+    val content: String,
+    val timestamp: Long,
+    val variants: String,
+    val has_request_info: Boolean,
+    val thinking_ms: Long,
+    val character_id: String,
+    val speaker_name: String,
+    val attachments: String,
+)
 
 data class LorebookEntryRow(val entry_index: Int, val text: String)
 

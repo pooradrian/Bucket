@@ -110,6 +110,7 @@ class GenerationEngine(
             )
             _runs.update { it + (req.sessionId to run) }
             _errors.update { it - req.sessionId }
+            lastErrorRequests.remove(req.sessionId)
             jobs[req.sessionId] = scope.launch { run(req) }
             return true
         }
@@ -119,7 +120,10 @@ class GenerationEngine(
 
     fun stopAll() = synchronized(jobs) { jobs.values.forEach { it.cancel() } }
 
-    fun clearError(sessionId: String) = _errors.update { it - sessionId }
+    fun clearError(sessionId: String) {
+        _errors.update { it - sessionId }
+        lastErrorRequests.remove(sessionId)
+    }
 
     private suspend fun run(req: GenerationRequest) {
         val sessionId = req.sessionId

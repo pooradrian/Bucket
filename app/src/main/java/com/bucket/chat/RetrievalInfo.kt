@@ -14,7 +14,7 @@ fun formatRagDuration(ms: Long): String =
 
 /** `parseRagInfo`: only a numeric `ms` and an array of non-blank strings count. */
 fun parseRetrievalInfo(requestInfo: String): RetrievalInfo? {
-    if (requestInfo.isEmpty()) return null
+    if (requestInfo.isEmpty() || !requestInfo.contains("\"rag\"")) return null
     val rag = runCatching {
         (Json.parseToJsonElement(requestInfo) as? JsonObject)?.get("rag") as? JsonObject
     }.getOrNull() ?: return null

@@ -232,4 +232,14 @@ class EndpointTest {
             }.message)
         }
     }
+
+    @Test fun parseRetrievalInfoExtractsRagAndSkipsAbsent() {
+        val req = e.buildRequest(turns, EndpointConfig("http://h", model = "m"))
+        assertEquals(null, parseRetrievalInfo(Endpoint.serializeRequest(req)))
+        assertEquals(
+            RetrievalInfo(42L, listOf("entry 1")),
+            parseRetrievalInfo(Endpoint.serializeRequest(req, RetrievalInfo(42L, listOf("entry 1", " ")))),
+        )
+        assertEquals(null, parseRetrievalInfo("""{"url":"http://h","body":{"messages":[{"role":"user","content":"\"rag\""}]}}"""))
+    }
 }

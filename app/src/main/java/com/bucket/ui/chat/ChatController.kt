@@ -329,13 +329,15 @@ class ChatController(val container: AppContainer, val target: ChatTarget) {
         if (engine.runs.value[sid]?.replaceMessageId == msgId) return
         scope.launch {
             writes.withLock {
-                val m = chats.messages(sid).firstOrNull { it.id == msgId } ?: return@withLock
+                val m = chats.message(msgId) ?: return@withLock
                 val next = transform(m) ?: return@withLock
                 chats.updateReply(sid, next)
                 after()
             }
         }
     }
+
+    suspend fun loadRequestInfo(msgId: String): String = chats.requestInfo(msgId)
 
     fun switchVariant(msgId: String, direction: Int) = mutate(msgId) { VariantDeck.step(it, direction, newId()) }
 

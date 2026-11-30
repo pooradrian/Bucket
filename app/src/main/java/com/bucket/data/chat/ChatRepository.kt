@@ -8,6 +8,7 @@ import com.bucket.data.crypto.FieldCrypto
 import com.bucket.data.db.BucketDatabase
 import com.bucket.data.db.CharacterEntity
 import com.bucket.data.db.ChatMessageEntity
+import com.bucket.data.db.ChatMessageRow
 import com.bucket.data.db.ChatSessionEntity
 import com.bucket.data.db.QuickCharacterEntity
 import com.bucket.data.rag.LorebookEntry
@@ -23,6 +24,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -66,7 +68,7 @@ data class ChatMessage(
     val attachments: List<Attachment> = emptyList(),
     val decryptFailed: Boolean = false,
     val rag: RetrievalInfo? = null,
-    val requestInfo: String = "",
+    val hasRequestInfo: Boolean = false,
 ) {
     fun toPrompt() = PromptMessage(id, role, content, characterId.ifEmpty { null }, speakerName.ifEmpty { null }, attachments)
 }
@@ -98,6 +100,9 @@ data class SessionSummary(
 class ChatRepository(private val db: BucketDatabase, private val crypto: FieldCrypto, private val filesDir: File) {
     private val dao = db.chatDao()
     val attachmentStore = AttachmentStore(filesDir, crypto)
+    private val ragCache = object : LinkedHashMap<String, RetrievalInfo?>(256, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, RetrievalInfo?>?) = size > 2000
+    }
 
     private fun d(s: String) = runCatching { crypto.decrypt(s) }.getOrElse { "" }
 
@@ -136,33 +141,54 @@ class ChatRepository(private val db: BucketDatabase, private val crypto: FieldCr
     suspend fun latestSessionId(characterId: String): String? = dao.latestSessionId(characterId)
 
     fun observeMessages(sessionId: String): Flow<List<ChatMessage>> =
-        dao.observeMessages(sessionId).map { rows -> rows.map(::decryptRow) }.flowOn(Dispatchers.Default)
+        dao.observeMessages(sessionId).map { rows -> rows.map { decryptRow(it, includeRag = true) } }.flowOn(Dispatchers.Default)
 
-    suspend fun messages(sessionId: String): List<ChatMessage> = dao.messages(sessionId).map(::decryptRow)
+    suspend fun messages(sessionId: String): List<ChatMessage> = withContext(Dispatchers.Default) {
+        dao.messages(sessionId).map { decryptRow(it, includeRag = false) }
+    }
 
-    private fun decryptRow(m: ChatMessageEntity): ChatMessage {
+    suspend fun message(id: String): ChatMessage? = withContext(Dispatchers.Default) {
+        dao.message(id)?.let { decryptRow(it, includeRag = false) }
+    }
+
+    suspend fun requestInfo(id: String): String = withContext(Dispatchers.Default) {
+        dao.requestInfo(id)?.takeIf { it.isNotEmpty() }?.let(::d).orEmpty()
+    }
+
+    private suspend fun resolveRag(id: String): RetrievalInfo? {
+        synchronized(ragCache) {
+            if (ragCache.containsKey(id)) return ragCache[id]
+        }
+        // Loaded one row at a time so large prompt snapshots aren't all pinned in heap at once.
+        val raw = dao.requestInfo(id)?.takeIf { it.isNotEmpty() }?.let(::d).orEmpty()
+        val rag = if (raw.isEmpty()) null else parseRetrievalInfo(raw)
+        synchronized(ragCache) { ragCache[id] = rag }
+        return rag
+    }
+
+    private suspend fun decryptRow(m: ChatMessageRow, includeRag: Boolean): ChatMessage {
         val (content, failed) = try {
             crypto.decrypt(m.content) to false
         } catch (e: Exception) {
             Log.w(TAG, "Could not decrypt message ${m.id}", e)
             "" to true
         }
-        val reqInfo = if (m.requestInfo.isEmpty()) "" else d(m.requestInfo)
         val decodedAttachments = if (m.attachments.isEmpty()) emptyList() else attachmentStore.decode(d(m.attachments))
+        val rag = if (includeRag && m.has_request_info) resolveRag(m.id) else null
         return ChatMessage(
             id = m.id,
             role = m.role,
             content = content,
             timestamp = m.timestamp,
-            thinkingMs = m.thinkingMs.takeIf { it != 0L },
-            characterId = m.characterId,
-            speakerName = m.speakerName,
+            thinkingMs = m.thinking_ms.takeIf { it != 0L },
+            characterId = m.character_id,
+            speakerName = m.speaker_name,
             variants = VariantCodec.decode(m.variants) { crypto.decrypt(it) },
             hasAttachments = decodedAttachments.isNotEmpty() || m.attachments.isNotEmpty(),
             attachments = decodedAttachments,
             decryptFailed = failed,
-            rag = if (reqInfo.isEmpty()) null else parseRetrievalInfo(reqInfo),
-            requestInfo = reqInfo,
+            rag = rag,
+            hasRequestInfo = m.has_request_info,
         )
     }
 
@@ -186,6 +212,7 @@ class ChatRepository(private val db: BucketDatabase, private val crypto: FieldCr
             }
             for (id in deleteIds) dao.deleteMessage(id)
         }
+        synchronized(ragCache) { deleteIds.forEach { ragCache.remove(it) } }
         purgeAttachments(orphaned)
     }
 
@@ -245,7 +272,7 @@ class ChatRepository(private val db: BucketDatabase, private val crypto: FieldCr
     }
 
     suspend fun deleteAttachment(sessionId: String, messageId: String, attachmentId: String) {
-        val msg = messages(sessionId).firstOrNull { it.id == messageId } ?: return
+        val msg = message(messageId) ?: return
         val removed = msg.attachments.filter { it.id == attachmentId }
         val kept = msg.attachments.filter { it.id != attachmentId }
         val onlyPlaceholder = kept.isEmpty() && msg.content == attachmentStore.label(msg.attachments)
@@ -258,6 +285,7 @@ class ChatRepository(private val db: BucketDatabase, private val crypto: FieldCr
             }
             dao.touchSession(sessionId, System.currentTimeMillis())
         }
+        if (onlyPlaceholder) synchronized(ragCache) { ragCache.remove(messageId) }
         attachmentStore.delete(removed)
     }
 
@@ -270,6 +298,7 @@ class ChatRepository(private val db: BucketDatabase, private val crypto: FieldCr
             dao.updateReply(m.id, enc, m.timestamp, variants, encReq, m.thinkingMs ?: 0, m.characterId, m.speakerName)
             dao.touchSession(sessionId, touchedAt)
         }
+        if (encReq != null) synchronized(ragCache) { ragCache.remove(m.id) }
     }
 
     suspend fun deleteMessage(sessionId: String, id: String) {
@@ -278,6 +307,7 @@ class ChatRepository(private val db: BucketDatabase, private val crypto: FieldCr
             dao.deleteMessage(id)
             dao.touchSession(sessionId, System.currentTimeMillis())
         }
+        synchronized(ragCache) { ragCache.remove(id) }
         purgeAttachments(orphaned)
     }
 

@@ -281,7 +281,7 @@ internal fun CarouselOverlay(
                                     scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("message", txt))) }
                                     commitSelectionAndClose()
                                 }
-                                CarouselBtn("JSON", enabled = message.requestInfo.isNotEmpty() && !streamingThis) {
+                                CarouselBtn("JSON", enabled = message.hasRequestInfo && !streamingThis) {
                                     jsonOpen = true
                                 }
                                 CarouselBtn(
@@ -315,8 +315,15 @@ internal fun CarouselOverlay(
         }
     }
 
-    if (jsonOpen && message.requestInfo.isNotEmpty()) {
-        RequestJsonDialog(message.requestInfo) { jsonOpen = false }
+    if (jsonOpen && message.hasRequestInfo) {
+        var loadedJson by remember(message.id, message.timestamp) { mutableStateOf<String?>(null) }
+        LaunchedEffect(message.id, message.timestamp) {
+            val raw = controller.loadRequestInfo(message.id)
+            if (raw.isEmpty()) jsonOpen = false else loadedJson = raw
+        }
+        loadedJson?.let { raw ->
+            RequestJsonDialog(raw) { jsonOpen = false }
+        }
     }
 }
 
