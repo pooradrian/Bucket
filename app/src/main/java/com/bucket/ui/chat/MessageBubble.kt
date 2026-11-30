@@ -426,6 +426,43 @@ internal fun SummarizingBubble() {
 }
 
 @Composable
+internal fun WarningBubble(lines: List<String>, maxWidth: Dp, onDismiss: () -> Unit) {
+    val c = Bucket.colors
+    val d = Bucket.dimens
+    val shape = bubbleShape(false)
+    val warn = Color(0xFFD97706)
+    Box(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+        Column(
+            Modifier
+                .widthIn(max = maxWidth)
+                .clip(shape)
+                .background(Color(0x1FD97706))
+                .border(1.dp, warn, shape)
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+        ) {
+            lines.forEachIndexed { idx, line ->
+                Text(
+                    line,
+                    color = c.textPrimary,
+                    fontSize = d.fontBody,
+                    lineHeight = d.bodyLineHeight,
+                    modifier = if (idx > 0) Modifier.padding(top = 4.dp) else Modifier,
+                )
+            }
+            Row(Modifier.padding(top = 6.dp)) {
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(d.inputRadius))
+                        .border(1.dp, warn, RoundedCornerShape(d.inputRadius))
+                        .pressable(onDismiss)
+                        .padding(horizontal = 12.dp, vertical = 5.dp),
+                ) { Text("Dismiss", color = warn, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
+            }
+        }
+    }
+}
+
+@Composable
 internal fun ErrorBubble(text: String, maxWidth: Dp, onRetry: () -> Unit, onDetails: (() -> Unit)? = null, onDismiss: () -> Unit) {
     val c = Bucket.colors
     val d = Bucket.dimens

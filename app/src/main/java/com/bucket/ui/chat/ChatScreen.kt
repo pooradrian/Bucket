@@ -86,6 +86,10 @@ private sealed interface Row {
         override val key get() = "__summarizing__"
     }
 
+    data class Warning(val lines: List<String>) : Row {
+        override val key get() = "__warning__"
+    }
+
     data class Error(val text: String) : Row {
         override val key get() = "__error__"
     }
@@ -97,6 +101,7 @@ fun ChatScreen(
     run: GenerationRun?,
     error: String?,
     summarizing: Boolean = false,
+    warnings: List<String> = emptyList(),
     keyboardVisible: Boolean,
     guard: (() -> Unit) -> Unit,
     onToast: (String) -> Unit,
@@ -124,6 +129,7 @@ fun ChatScreen(
     val messages = controller.displayed
 
     val rows: List<Row> = buildList {
+        if (warnings.isNotEmpty()) add(Row.Warning(warnings))
         error?.let { add(Row.Error(it)) }
         val replaceId = run?.replaceMessageId
         if (run != null && replaceId == null) add(if (run.content.isEmpty()) Row.Typing else Row.Live(run))
@@ -278,6 +284,11 @@ fun ChatScreen(
                                 )
                                 Row.Typing -> TypingBubble(run)
                                 Row.Summarizing -> SummarizingBubble()
+                                is Row.Warning -> WarningBubble(
+                                    lines = row.lines,
+                                    maxWidth = bubbleMax,
+                                    onDismiss = controller::dismissWarnings,
+                                )
                                 is Row.Error -> ErrorBubble(
                                     text = row.text,
                                     maxWidth = bubbleMax,

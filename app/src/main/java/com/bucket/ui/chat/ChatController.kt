@@ -316,6 +316,10 @@ class ChatController(val container: AppContainer, val target: ChatTarget) {
         }
     }
 
+    fun dismissWarnings() {
+        sessionId?.let(engine::dismissWarnings)
+    }
+
     private fun mutate(msgId: String, after: () -> Unit = {}, transform: (ChatMessage) -> ChatMessage?) {
         val sid = sessionId
         if (sid == null) {

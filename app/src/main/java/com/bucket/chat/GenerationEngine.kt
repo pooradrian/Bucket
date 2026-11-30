@@ -91,6 +91,8 @@ class GenerationEngine(
     val runs: StateFlow<Map<String, GenerationRun>> = _runs
     private val _errors = MutableStateFlow<Map<String, String>>(emptyMap())
     val errors: StateFlow<Map<String, String>> = _errors
+    private val _warnings = MutableStateFlow<Map<String, List<String>>>(emptyMap())
+    val warnings: StateFlow<Map<String, List<String>>> = _warnings
     private val _summarizing = MutableStateFlow<Set<String>>(emptySet())
     val summarizing: StateFlow<Set<String>> = _summarizing
     private val summarizingCounts = HashMap<String, Int>()
@@ -113,6 +115,7 @@ class GenerationEngine(
             )
             _runs.update { it + (req.sessionId to run) }
             _errors.update { it - req.sessionId }
+            _warnings.update { it - req.sessionId }
             lastErrorRequests.remove(req.sessionId)
             jobs[req.sessionId] = scope.launch { run(req) }
             return true
@@ -125,7 +128,19 @@ class GenerationEngine(
 
     fun clearError(sessionId: String) {
         _errors.update { it - sessionId }
+        _warnings.update { it - sessionId }
         lastErrorRequests.remove(sessionId)
+    }
+
+    fun dismissWarnings(sessionId: String) {
+        _warnings.update { it - sessionId }
+    }
+
+    private fun addWarning(sessionId: String, message: String) {
+        _warnings.update { map ->
+            val current = map[sessionId].orEmpty()
+            if (message in current) map else map + (sessionId to (current + message))
+        }
     }
 
     private fun setSummarizing(sessionId: String, active: Boolean) {
@@ -233,6 +248,7 @@ class GenerationEngine(
                     memoryResults += context.results
                 } catch (e: Exception) {
                     Log.w(TAG, "Memory retrieval failed", e)
+                    addWarning(sessionId, "Memory retrieval failed: ${e.message ?: e.javaClass.simpleName}")
                 }
             }
 
@@ -245,6 +261,7 @@ class GenerationEngine(
                     lorebookContext = buildRagInjection(retrieved).takeIf { it.isNotEmpty() }
                 } catch (e: Exception) {
                     Log.w(TAG, "Lorebook retrieval failed", e)
+                    addWarning(sessionId, "Lorebook retrieval failed: ${e.message ?: e.javaClass.simpleName}")
                 }
             }
             ragInfo = if (wantsRetrieval) {
@@ -323,6 +340,7 @@ class GenerationEngine(
                         throw e
                     } catch (e: Exception) {
                         Log.w(TAG, "Failed to summarize session", e)
+                        addWarning(sessionId, "Summarization failed: ${e.message ?: e.javaClass.simpleName}")
                     } finally {
                         if (marked) setSummarizing(sessionId, false)
                     }
@@ -343,6 +361,7 @@ class GenerationEngine(
                         throw e
                     } catch (e: Exception) {
                         Log.w(TAG, "Memory pass failed", e)
+                        addWarning(sessionId, "Memory extraction failed: ${e.message ?: e.javaClass.simpleName}")
                     }
                 }
             }

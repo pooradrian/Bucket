@@ -84,6 +84,7 @@ fun App(container: AppContainer) {
     val home: HomeData? by remember { container.home.observe() }.collectAsStateWithLifecycle(null)
     val runs by container.generation.runs.collectAsStateWithLifecycle()
     val errors by container.generation.errors.collectAsStateWithLifecycle()
+    val warnings by container.generation.warnings.collectAsStateWithLifecycle()
     val summarizing by container.generation.summarizing.collectAsStateWithLifecycle()
     val showSysStats by container.showSysStats.collectAsStateWithLifecycle()
 
@@ -249,6 +250,7 @@ fun App(container: AppContainer) {
                                 run = sid?.let { runs[it] },
                                 error = sid?.let { errors[it] }?.takeIf { it.isNotEmpty() },
                                 summarizing = sid != null && sid in summarizing,
+                                warnings = sid?.let { warnings[it] }.orEmpty(),
                                 keyboardVisible = keyboard,
                                 guard = ::guardRequest,
                                 onToast = ::toast,
