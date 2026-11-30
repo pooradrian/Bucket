@@ -35,7 +35,13 @@ data class EditableCharacter(
     val otherCustomFields: List<JsonElement> = emptyList(),
 )
 
-data class EditableGroup(val id: String, val name: String, val description: String, val memberIds: List<String>)
+data class EditableGroup(
+    val id: String,
+    val name: String,
+    val description: String,
+    val memberIds: List<String>,
+    val icon: String? = null,
+)
 
 data class LorebookSummary(val id: String, val fileName: String, val entryCount: Int)
 
@@ -119,7 +125,8 @@ class LibraryRepository(private val db: BucketDatabase, private val crypto: Fiel
     }
 
     suspend fun saveGroup(g: EditableGroup) = db.withTransaction {
-        dao.upsertGroup(GroupChatEntity(g.id, g.name, crypto.encrypt(g.description), ""))
+        val icon = g.icon ?: dao.groupIcon(g.id).orEmpty()
+        dao.upsertGroup(GroupChatEntity(g.id, g.name, crypto.encrypt(g.description), icon))
         dao.deleteMembersOfGroup(g.id)
         dao.insertMembers(g.memberIds.mapIndexed { i, cid -> GroupChatMemberEntity(g.id, cid, i) })
     }

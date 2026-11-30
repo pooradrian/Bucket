@@ -305,6 +305,9 @@ interface LibraryDao {
     @Query("DELETE FROM folders WHERE id = :id")
     suspend fun deleteFolder(id: String)
 
+    @Query("SELECT icon FROM group_chats WHERE id = :id")
+    suspend fun groupIcon(id: String): String?
+
     @Upsert
     suspend fun upsertGroup(g: GroupChatEntity)
 
