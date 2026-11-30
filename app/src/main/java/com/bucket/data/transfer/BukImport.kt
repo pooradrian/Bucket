@@ -43,7 +43,12 @@ internal class BukImporter(
         val groups = parseGroups(zip)
         val folders = parseFolders(zip)
 
-        for (card in characters) repo.saveCharacter(card, card.icon)
+        var savedCharacters = 0
+        for (card in characters) {
+            runCatching { repo.saveCharacter(card, card.icon) }
+                .onSuccess { savedCharacters++ }
+                .onFailure { Log.w(TransferRepository.TAG, "Failed to save character ${card.name}", it) }
+        }
 
         val validChars = dao.characterIds().toHashSet()
         val existingGroups = dao.groupIds().toHashSet()
@@ -57,7 +62,7 @@ internal class BukImporter(
         val importedSettings = importConfig(zip)
 
         return BukSummary(
-            characters = characters.size,
+            characters = savedCharacters,
             lorebooks = lorebooks.size,
             sessions = importedSessions.size,
             groups = importedGroups.size,
