@@ -91,6 +91,9 @@ class GenerationEngine(
     val runs: StateFlow<Map<String, GenerationRun>> = _runs
     private val _errors = MutableStateFlow<Map<String, String>>(emptyMap())
     val errors: StateFlow<Map<String, String>> = _errors
+    private val _summarizing = MutableStateFlow<Set<String>>(emptySet())
+    val summarizing: StateFlow<Set<String>> = _summarizing
+    private val summarizingCounts = HashMap<String, Int>()
     private val jobs = HashMap<String, Job>()
     val lastRequests = ConcurrentHashMap<String, RetryRecord>()
     val lastErrorRequests = ConcurrentHashMap<String, String>()
@@ -123,6 +126,14 @@ class GenerationEngine(
     fun clearError(sessionId: String) {
         _errors.update { it - sessionId }
         lastErrorRequests.remove(sessionId)
+    }
+
+    private fun setSummarizing(sessionId: String, active: Boolean) {
+        synchronized(summarizingCounts) {
+            val next = ((summarizingCounts[sessionId] ?: 0) + if (active) 1 else -1).coerceAtLeast(0)
+            if (next == 0) summarizingCounts.remove(sessionId) else summarizingCounts[sessionId] = next
+            _summarizing.value = summarizingCounts.keys.toSet()
+        }
     }
 
     private suspend fun run(req: GenerationRequest) {
@@ -302,12 +313,18 @@ class GenerationEngine(
 
             scope.launch {
                 if (req.summarize && getSummarizationConfig(config).enabled) {
+                    var marked = false
                     try {
-                        summarizer.checkAndSummarize(sessionId, config)
+                        summarizer.checkAndSummarize(sessionId, config) {
+                            marked = true
+                            setSummarizing(sessionId, true)
+                        }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
                         Log.w(TAG, "Failed to summarize session", e)
+                    } finally {
+                        if (marked) setSummarizing(sessionId, false)
                     }
                 }
                 if (memoryScope != null) {

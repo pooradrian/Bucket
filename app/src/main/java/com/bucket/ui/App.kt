@@ -84,6 +84,7 @@ fun App(container: AppContainer) {
     val home: HomeData? by remember { container.home.observe() }.collectAsStateWithLifecycle(null)
     val runs by container.generation.runs.collectAsStateWithLifecycle()
     val errors by container.generation.errors.collectAsStateWithLifecycle()
+    val summarizing by container.generation.summarizing.collectAsStateWithLifecycle()
     val showSysStats by container.showSysStats.collectAsStateWithLifecycle()
 
     fun toast(msg: String) = Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
@@ -247,6 +248,7 @@ fun App(container: AppContainer) {
                                 controller = cc,
                                 run = sid?.let { runs[it] },
                                 error = sid?.let { errors[it] }?.takeIf { it.isNotEmpty() },
+                                summarizing = sid != null && sid in summarizing,
                                 keyboardVisible = keyboard,
                                 guard = ::guardRequest,
                                 onToast = ::toast,

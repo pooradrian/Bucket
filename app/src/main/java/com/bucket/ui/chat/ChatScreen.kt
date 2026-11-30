@@ -82,6 +82,10 @@ private sealed interface Row {
         override val key get() = "__typing__"
     }
 
+    data object Summarizing : Row {
+        override val key get() = "__summarizing__"
+    }
+
     data class Error(val text: String) : Row {
         override val key get() = "__error__"
     }
@@ -92,6 +96,7 @@ fun ChatScreen(
     controller: ChatController,
     run: GenerationRun?,
     error: String?,
+    summarizing: Boolean = false,
     keyboardVisible: Boolean,
     guard: (() -> Unit) -> Unit,
     onToast: (String) -> Unit,
@@ -122,6 +127,7 @@ fun ChatScreen(
         error?.let { add(Row.Error(it)) }
         val replaceId = run?.replaceMessageId
         if (run != null && replaceId == null) add(if (run.content.isEmpty()) Row.Typing else Row.Live(run))
+        if (summarizing) add(Row.Summarizing)
         messages.asReversed().forEach { add(Row.Message(it, run?.takeIf { _ -> it.id == replaceId })) }
     }
     val lastAssistantId = messages.lastOrNull()?.takeIf { it.role == "assistant" }?.id
@@ -271,6 +277,7 @@ fun ChatScreen(
                                     maxWidth = bubbleMax,
                                 )
                                 Row.Typing -> TypingBubble(run)
+                                Row.Summarizing -> SummarizingBubble()
                                 is Row.Error -> ErrorBubble(
                                     text = row.text,
                                     maxWidth = bubbleMax,

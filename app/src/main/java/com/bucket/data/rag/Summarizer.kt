@@ -49,7 +49,7 @@ class Summarizer(
     private val endpoint: Endpoint,
     private val attachments: AttachmentStore? = null,
 ) {
-    suspend fun checkAndSummarize(sessionId: String, config: PromptConfig) {
+    suspend fun checkAndSummarize(sessionId: String, config: PromptConfig, onSummarizing: () -> Unit = {}) {
         val summarization = getSummarizationConfig(config)
         if (!summarization.enabled) return
         val messages = chats.messages(sessionId)
@@ -71,6 +71,7 @@ class Summarizer(
         }
         if (splitIndex <= 0) return
 
+        onSummarizing()
         val toSummarize = conversation.take(splitIndex + 1)
         val remaining = conversation.drop(splitIndex + 1)
         val summaryText = summarizeMessages(toSummarize, summarization, config)

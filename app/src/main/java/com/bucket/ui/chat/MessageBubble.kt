@@ -409,6 +409,23 @@ internal fun TypingBubble(run: GenerationRun?) {
 }
 
 @Composable
+internal fun SummarizingBubble() {
+    val c = Bucket.colors
+    val shape = bubbleShape(false)
+    Box(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+        Box(
+            Modifier
+                .clip(shape)
+                .background(c.bgSecondary)
+                .border(1.dp, c.borderPrimary, shape)
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+        ) {
+            Text("summarizing…", color = c.textMuted, fontSize = 12.sp, fontStyle = FontStyle.Italic)
+        }
+    }
+}
+
+@Composable
 internal fun ErrorBubble(text: String, maxWidth: Dp, onRetry: () -> Unit, onDetails: (() -> Unit)? = null, onDismiss: () -> Unit) {
     val c = Bucket.colors
     val d = Bucket.dimens
