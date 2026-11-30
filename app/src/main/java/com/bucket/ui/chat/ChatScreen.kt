@@ -120,9 +120,9 @@ fun ChatScreen(
         onToast(err)
         attach.dismissError()
     }
-    var viewerTarget by remember { mutableStateOf<Pair<String, Int>?>(null) }
     var inputBarHeight by remember { mutableStateOf(64.dp) }
     val expandedThoughts = remember { mutableStateMapOf<String, Boolean>() }
+    val bubbleOrigins = remember { mutableStateMapOf<String, BubbleOrigin>() }
     val qcs = controller.quickCharacters
     val selectedQc = controller.selectedQc
     val sending = run != null || controller.isBusy()
@@ -263,7 +263,10 @@ fun ChatScreen(
                                                 controller.selectedMessageId = null
                                             },
                                             onRegenerate = { guard(controller::regenerate) },
-                                            onOpenAttachment = { idx -> viewerTarget = m.id to idx },
+                                            onOpenAttachment = { idx -> controller.viewerTarget = m.id to idx },
+                                            hidden = controller.carouselMessageId == m.id && controller.carouselReady,
+                                            onMeasureBubble = { bubbleOrigins[m.id] = it },
+                                            onOpenCarousel = { controller.openCarousel(m.id, bubbleOrigins[m.id]) },
                                             maxWidth = bubbleMax,
                                         )
                                     }
@@ -421,24 +424,7 @@ fun ChatScreen(
             backfillRequest?.let { request ->
                 MemoryBackfillDialog(request, controller.container) { backfillRequest = null }
             }
-            controller.carouselMessageId?.let { cid ->
-                val targetMsg = messages.firstOrNull { it.id == cid }
-                if (targetMsg != null) {
-                    CarouselOverlay(
-                        message = targetMsg,
-                        liveRun = run,
-                        isLastAssistant = targetMsg.id == lastAssistantId,
-                        sending = sending,
-                        controller = controller,
-                        onRegenerate = { guard(controller::regenerate) },
-                        onOpenAttachment = { idx -> viewerTarget = targetMsg.id to idx },
-                        onClose = { controller.carouselMessageId = null },
-                    )
-                } else {
-                    controller.carouselMessageId = null
-                }
-            }
-            viewerTarget?.let { (mid, idx) ->
+            controller.viewerTarget?.let { (mid, idx) ->
                 val msg = messages.firstOrNull { it.id == mid }
                 if (msg != null && msg.attachments.isNotEmpty()) {
                     AttachmentViewer(
@@ -446,10 +432,10 @@ fun ChatScreen(
                         initialIndex = idx,
                         store = attach.store,
                         onDelete = { aid -> controller.deleteAttachment(mid, aid) },
-                        onClose = { viewerTarget = null },
+                        onClose = { controller.viewerTarget = null },
                     )
                 } else {
-                    viewerTarget = null
+                    controller.viewerTarget = null
                 }
             }
             errorDetailsJson?.let { raw ->

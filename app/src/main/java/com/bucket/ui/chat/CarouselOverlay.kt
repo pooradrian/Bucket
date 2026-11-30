@@ -2,10 +2,9 @@ package com.bucket.ui.chat
 
 import android.content.ClipData
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -15,6 +14,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -52,13 +53,17 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -74,6 +79,7 @@ import com.bucket.ui.EndCursorTextField
 import com.bucket.ui.home.pressable
 import com.bucket.ui.theme.Bucket
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.encodeToString
@@ -81,6 +87,8 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 
 private val prettyJson = Json { prettyPrint = true; prettyPrintIndent = "  " }
+
+private val RIP_EASING = CubicBezierEasing(0.65f, 0f, 0.35f, 1f)
 
 private enum class ArmedDelete { One, All }
 
@@ -92,6 +100,8 @@ internal fun CarouselOverlay(
     isLastAssistant: Boolean,
     sending: Boolean,
     controller: ChatController,
+    origin: BubbleOrigin? = null,
+    onReady: () -> Unit = {},
     onRegenerate: () -> Unit,
     onOpenAttachment: ((Int) -> Unit)? = null,
     onClose: () -> Unit,
@@ -99,13 +109,15 @@ internal fun CarouselOverlay(
     val c = Bucket.colors
     val d = Bucket.dimens
     val s = Bucket.settings
+    val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboard.current
     val deck = remember(message) { VariantDeck.deck(message) }
     val livePos = remember(message) { VariantDeck.livePos(message) }
     val streamingThis = liveRun != null && liveRun.replaceMessageId == message.id
+    val initialPage = remember(message.id) { livePos.coerceIn(0, (deck.size - 1).coerceAtLeast(0)) }
 
-    val pager = rememberPagerState(initialPage = livePos.coerceIn(0, (deck.size - 1).coerceAtLeast(0))) { deck.size }
+    val pager = rememberPagerState(initialPage = initialPage) { deck.size }
     LaunchedEffect(livePos, deck.size) {
         if (streamingThis || pager.currentPage >= deck.size) {
             pager.scrollToPage(livePos.coerceIn(0, (deck.size - 1).coerceAtLeast(0)))
@@ -116,8 +128,23 @@ internal fun CarouselOverlay(
     var editDraft by remember { mutableStateOf("") }
     var armed by remember { mutableStateOf<ArmedDelete?>(null) }
     var jsonOpen by remember { mutableStateOf(false) }
-    var visible by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { visible = true }
+    val animMs = s.carouselAnimMs.toInt().coerceAtLeast(0)
+    val enterAnim = remember { Animatable(if (animMs == 0) 1f else 0f) }
+    var rootOrigin by remember { mutableStateOf<Offset?>(null) }
+    var restOrigin by remember { mutableStateOf<BubbleOrigin?>(null) }
+    var ripReady by remember { mutableStateOf(false) }
+    val coordsReady = restOrigin != null && rootOrigin != null
+    LaunchedEffect(coordsReady) {
+        if (coordsReady && !ripReady) {
+            ripReady = true
+            onReady()
+        }
+    }
+    LaunchedEffect(ripReady) {
+        if (ripReady && animMs > 0 && enterAnim.value < 1f) {
+            enterAnim.animateTo(1f, tween(animMs, easing = RIP_EASING))
+        }
+    }
 
     LaunchedEffect(armed, pager.currentPage) {
         if (armed != null) {
@@ -144,35 +171,45 @@ internal fun CarouselOverlay(
         if (editing) editing = false else commitSelectionAndClose()
     }
 
-    Dialog(
-        onDismissRequest = { if (!editing) commitSelectionAndClose() },
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    val progress = enterAnim.value
+    val peekSlidePx = with(density) { 40.dp.toPx() }
+    val fallbackDx = with(density) { 32.dp.toPx() }
+    val fallbackDy = with(density) { 64.dp.toPx() }
+    var cardMaxW by remember { mutableStateOf(300.dp) }
+    var cardMaxH by remember { mutableStateOf(400.dp) }
+    Box(
+        Modifier
+            .fillMaxSize()
+            .alpha(if (ripReady) 1f else 0f)
+            .onGloballyPositioned { coords ->
+                if (coords.isAttached) rootOrigin = coords.positionInRoot()
+            }
+            .background(c.bgPrimary.copy(alpha = 0.88f * progress)),
     ) {
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(c.bgPrimary.copy(alpha = 0.88f))
-                .safeDrawingPadding()
-                .imePadding()
-                .pressable { if (!editing) commitSelectionAndClose() },
-        ) {
-            AnimatedVisibility(
-                visible = visible,
-                enter = fadeIn(tween(s.carouselAnimMs.toInt().coerceAtLeast(0))) +
-                    scaleIn(tween(s.carouselAnimMs.toInt().coerceAtLeast(0)), initialScale = 0.94f),
+            BoxWithConstraints(
+                Modifier
+                    .fillMaxSize()
+                    .safeDrawingPadding()
+                    .imePadding()
+                    .pressable { if (!editing) commitSelectionAndClose() },
             ) {
-                BoxWithConstraints(Modifier.fillMaxSize()) {
-                    val cardMaxW = (maxWidth - 32.dp) * d.bubbleMaxWidthFraction
-                    val hPad = ((maxWidth - cardMaxW) / 2).coerceAtLeast(16.dp)
-                    val cardMaxH = if (editing) {
+                    val computedMaxW = (maxWidth - 32.dp) * d.bubbleMaxWidthFraction
+                    val hPad = ((maxWidth - computedMaxW) / 2).coerceAtLeast(16.dp)
+                    val computedMaxH = if (editing) {
                         (maxHeight - 88.dp).coerceAtLeast(140.dp)
                     } else {
                         ((maxHeight - 64.dp) * 0.65f).coerceAtLeast(160.dp)
                     }
+                    cardMaxW = computedMaxW
+                    cardMaxH = computedMaxH
 
                     if (!editing) {
                         Row(
-                            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp).align(Alignment.TopEnd),
+                            Modifier
+                                .fillMaxWidth()
+                                .alpha(progress)
+                                .padding(horizontal = 20.dp, vertical = 12.dp)
+                                .align(Alignment.TopEnd),
                             horizontalArrangement = Arrangement.End,
                         ) {
                             Text(
@@ -198,6 +235,7 @@ internal fun CarouselOverlay(
                         ) { idx ->
                             val entry = deck[idx]
                             val isLiveSlot = idx == livePos
+                            val isCenterEntry = idx == initialPage
                             val shownContent = if (isLiveSlot && streamingThis) liveRun.content else entry.content
                             val shownThinking = if (isLiveSlot && streamingThis) liveRun.thinkingMs else entry.thinkingMs
                             val rag = if (isLiveSlot) (liveRun?.rag ?: message.rag) else null
@@ -210,7 +248,17 @@ internal fun CarouselOverlay(
                                         val scale = 1f - 0.06f * offset
                                         scaleX = scale
                                         scaleY = scale
-                                        alpha = 1f - 0.35f * offset
+                                        if (ripReady && progress < 1f) {
+                                            if (isCenterEntry) {
+                                                alpha = 0f
+                                            } else {
+                                                val sign = if (idx > initialPage) 1f else -1f
+                                                translationX = sign * peekSlidePx * (1f - progress)
+                                                alpha = progress * (1f - 0.35f * offset)
+                                            }
+                                        } else {
+                                            alpha = 1f - 0.35f * offset
+                                        }
                                     },
                                 contentAlignment = Alignment.Center,
                             ) {
@@ -228,10 +276,38 @@ internal fun CarouselOverlay(
                                     controller = controller,
                                     onOpenAttachment = onOpenAttachment,
                                     onEditDraft = { editDraft = it },
-                                    modifier = Modifier.fillMaxWidth().heightIn(max = cardMaxH),
+                                    modifier = Modifier
+                                        .then(
+                                            if (editing && idx == page) {
+                                                Modifier.fillMaxWidth()
+                                            } else {
+                                                Modifier.width(IntrinsicSize.Max).widthIn(max = computedMaxW)
+                                            },
+                                        )
+                                        .heightIn(max = computedMaxH)
+                                        .then(
+                                            if (isCenterEntry) {
+                                                Modifier.onGloballyPositioned { coords ->
+                                                    if (coords.isAttached) {
+                                                        val tl = coords.positionInRoot()
+                                                        val sz = coords.size
+                                                        if (sz.width > 0 && sz.height > 0) {
+                                                            restOrigin = BubbleOrigin(tl.x, tl.y, sz.width.toFloat(), sz.height.toFloat())
+                                                        }
+                                                    }
+                                                }
+                                            } else {
+                                                Modifier
+                                            },
+                                        ),
                                 )
                             }
                         }
+
+                        Column(
+                            Modifier.alpha(progress),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
 
                         if (editing) {
                             Spacer(Modifier.size(16.dp))
@@ -312,8 +388,37 @@ internal fun CarouselOverlay(
                     }
                 }
             }
+            val rest = restOrigin
+            val root = rootOrigin
+            val centerEntry = deck.getOrNull(initialPage)
+            if (ripReady && progress < 1f && rest != null && root != null && centerEntry != null && !editing) {
+                val startX = (origin?.centerX ?: (rest.centerX - fallbackDx)) - rest.width / 2f
+                val startY = (origin?.centerY ?: (rest.centerY + fallbackDy)) - rest.height / 2f
+                val curX = startX + (rest.left - startX) * progress
+                val curY = startY + (rest.top - startY) * progress
+                val isLiveSlot = initialPage == livePos
+                CarouselCard(
+                    message = message,
+                    entry = centerEntry,
+                    content = if (isLiveSlot && streamingThis) liveRun.content else centerEntry.content,
+                    thinkingMs = if (isLiveSlot && streamingThis) liveRun.thinkingMs else centerEntry.thinkingMs,
+                    rag = if (isLiveSlot) (liveRun?.rag ?: message.rag) else null,
+                    isLiveStreaming = isLiveSlot && streamingThis,
+                    counter = if (showCounter) "${initialPage + 1}/${deck.size}" else null,
+                    isUser = isUser,
+                    editing = false,
+                    editDraft = "",
+                    controller = controller,
+                    onOpenAttachment = onOpenAttachment,
+                    onEditDraft = {},
+                    modifier = Modifier
+                        .offset { IntOffset((curX - root.x).roundToInt(), (curY - root.y).roundToInt()) }
+                        .width(IntrinsicSize.Max)
+                        .widthIn(max = cardMaxW)
+                        .heightIn(max = cardMaxH),
+                )
+            }
         }
-    }
 
     if (jsonOpen && message.hasRequestInfo) {
         var loadedJson by remember(message.id, message.timestamp) { mutableStateOf<String?>(null) }
@@ -364,9 +469,9 @@ private fun CarouselCard(
         modifier
             .clip(shape)
             .background(if (isUser) c.userBubbleBg else c.bgSecondary)
-            .border(1.dp, if (isUser) c.accent.copy(alpha = 0.35f) else c.borderPrimary, shape)
+            .then(if (isUser) Modifier else Modifier.border(1.dp, c.borderPrimary, shape))
             .pressable {}
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(horizontal = 14.dp, vertical = 10.dp),
     ) {
         Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())) {
             if (rag != null && s.showRag && !isUser && !editing) RagHeader(rag)

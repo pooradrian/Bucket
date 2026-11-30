@@ -38,6 +38,7 @@ import com.bucket.data.home.HomeCharacter
 import com.bucket.data.home.HomeData
 import com.bucket.data.home.WELCOME_ID
 import com.bucket.data.library.EditableGroup
+import com.bucket.ui.chat.CarouselOverlay
 import com.bucket.ui.chat.ChatController
 import com.bucket.ui.chat.ChatScreen
 import com.bucket.ui.chat.ChatTarget
@@ -292,6 +293,32 @@ fun App(container: AppContainer) {
                     if (ch != null && sid != null) groupSheet = GroupSheet.Convert(ch.id, ch.name, sid)
                 },
             )
+        }
+        val activeChat = chatController?.takeIf { isChat }
+        val carouselId = activeChat?.carouselMessageId
+        if (activeChat != null && carouselId != null) {
+            val msgs = activeChat.displayed
+            val targetMsg = msgs.firstOrNull { it.id == carouselId }
+            val sid = activeChat.sessionId
+            val activeRun = sid?.let { runs[it] }
+            val sending = activeRun != null || activeChat.isBusy()
+            val lastAssistantId = msgs.lastOrNull()?.takeIf { it.role == "assistant" }?.id
+            if (targetMsg != null) {
+                CarouselOverlay(
+                    message = targetMsg,
+                    liveRun = activeRun,
+                    isLastAssistant = targetMsg.id == lastAssistantId,
+                    sending = sending,
+                    controller = activeChat,
+                    origin = activeChat.carouselOrigin,
+                    onReady = { activeChat.carouselReady = true },
+                    onRegenerate = { guardRequest(activeChat::regenerate) },
+                    onOpenAttachment = { idx -> activeChat.viewerTarget = targetMsg.id to idx },
+                    onClose = activeChat::closeCarousel,
+                )
+            } else {
+                activeChat.closeCarousel()
+            }
         }
         when (val gs = groupSheet) {
             is GroupSheet.Edit -> GroupEditorSheet(

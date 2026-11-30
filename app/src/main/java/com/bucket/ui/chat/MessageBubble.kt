@@ -42,9 +42,12 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
@@ -74,6 +77,11 @@ import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.delay
 
+data class BubbleOrigin(val left: Float, val top: Float, val width: Float, val height: Float) {
+    val centerX: Float get() = left + width / 2f
+    val centerY: Float get() = top + height / 2f
+}
+
 @Composable
 internal fun bubbleShape(isUser: Boolean): RoundedCornerShape {
     val r = Bucket.dimens.bubbleRadius
@@ -99,6 +107,9 @@ internal fun MessageRow(
     onCopy: () -> Unit,
     onRegenerate: () -> Unit,
     onOpenAttachment: ((Int) -> Unit)? = null,
+    hidden: Boolean = false,
+    onMeasureBubble: (BubbleOrigin) -> Unit = {},
+    onOpenCarousel: () -> Unit = { controller.carouselMessageId = m.id },
     maxWidth: Dp,
 ) {
     val c = Bucket.colors
@@ -130,7 +141,7 @@ internal fun MessageRow(
     val toggleSelect = {
         if (!isLive && !editing) {
             if (carouselMode) {
-                controller.carouselMessageId = m.id
+                onOpenCarousel()
             } else {
                 controller.selectedMessageId = if (selected) null else m.id
             }
@@ -166,6 +177,16 @@ internal fun MessageRow(
             Column(
                 Modifier
                     .width(IntrinsicSize.Max)
+                    .alpha(if (hidden) 0f else 1f)
+                    .onGloballyPositioned { coords ->
+                        if (coords.isAttached) {
+                            val tl = coords.positionInRoot()
+                            val sz = coords.size
+                            if (sz.width > 0 && sz.height > 0) {
+                                onMeasureBubble(BubbleOrigin(tl.x, tl.y, sz.width.toFloat(), sz.height.toFloat()))
+                            }
+                        }
+                    }
                     .clip(shape)
                     .background(if (isUser) c.userBubbleBg else c.bgSecondary)
                     .then(if (isUser) Modifier else Modifier.border(1.dp, c.borderPrimary, shape))

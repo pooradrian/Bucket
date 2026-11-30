@@ -78,10 +78,25 @@ class ChatController(val container: AppContainer, val target: ChatTarget) {
 
     var selectedMessageId by mutableStateOf<String?>(null)
     var carouselMessageId by mutableStateOf<String?>(null)
+    var carouselOrigin by mutableStateOf<BubbleOrigin?>(null)
+    var carouselReady by mutableStateOf(false)
+    var viewerTarget by mutableStateOf<Pair<String, Int>?>(null)
     var editingMessageId by mutableStateOf<String?>(null)
         private set
     var editingText by mutableStateOf("")
     var historyOpen by mutableStateOf(false)
+
+    fun openCarousel(id: String, origin: BubbleOrigin?) {
+        carouselReady = false
+        carouselOrigin = origin
+        carouselMessageId = id
+    }
+
+    fun closeCarousel() {
+        carouselReady = false
+        carouselOrigin = null
+        carouselMessageId = null
+    }
 
     val lastErrorRequest: String? get() = sessionId?.let { engine.lastErrorRequests[it] }
 
