@@ -27,7 +27,7 @@ data class AppSettings(
     val fontSizeBody: Double = 15.0,
     val fontSizeHeader: Double = 17.0,
     val fontSizeTab: Double = 15.0,
-    val bottomBarPad: Double = 30.0,
+    val bottomBarPad: Double = 0.0,
     val sideBtnSize: Double = 44.0,
     val inputRadius: Double = 12.0,
     val sendBtnSize: Double = 38.0,
