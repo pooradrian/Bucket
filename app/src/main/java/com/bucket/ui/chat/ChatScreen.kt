@@ -82,17 +82,6 @@ private sealed interface Row {
         override val key get() = "__typing__"
     }
 
-    data object Summarizing : Row {
-        override val key get() = "__summarizing__"
-    }
-
-    data class Warning(val lines: List<String>) : Row {
-        override val key get() = "__warning__"
-    }
-
-    data class Error(val text: String) : Row {
-        override val key get() = "__error__"
-    }
 }
 
 @Composable
@@ -112,6 +101,7 @@ fun ChatScreen(
     val density = LocalDensity.current
     val ch = controller.character
     val listState = rememberLazyListState()
+    var following by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboard.current
     val attach = rememberAttachmentComposer(controller.container.chats.attachmentStore)
@@ -129,11 +119,8 @@ fun ChatScreen(
     val messages = controller.displayed
 
     val rows: List<Row> = buildList {
-        if (warnings.isNotEmpty()) add(Row.Warning(warnings))
-        error?.let { add(Row.Error(it)) }
         val replaceId = run?.replaceMessageId
         if (run != null && replaceId == null) add(if (run.content.isEmpty()) Row.Typing else Row.Live(run))
-        if (summarizing) add(Row.Summarizing)
         messages.asReversed().forEach { add(Row.Message(it, run?.takeIf { _ -> it.id == replaceId })) }
     }
     val lastAssistantId = messages.lastOrNull()?.takeIf { it.role == "assistant" }?.id
@@ -157,12 +144,32 @@ fun ChatScreen(
         return ch?.let { Speaker(it.name, it.icon) }
     }
 
-    LaunchedEffect(rows.size) { if (listState.firstVisibleItemIndex <= 1) listState.scrollToItem(0) }
-    LaunchedEffect(run?.content) {
-        if (run != null && listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset < 120) listState.scrollToItem(0)
+    val lastUserMessageId = messages.lastOrNull { it.role == "user" }?.id
+    LaunchedEffect(lastUserMessageId) {
+        if (lastUserMessageId != null) {
+            following = true
+            listState.scrollToItem(0)
+        }
+    }
+    val generating = run != null
+    LaunchedEffect(generating) {
+        if (generating) {
+            following = true
+            listState.scrollToItem(0)
+        } else if (following) {
+            listState.scrollToItem(0)
+        }
+    }
+    LaunchedEffect(rows.size, run?.content) {
+        if (following) listState.scrollToItem(0)
     }
     LaunchedEffect(listState) {
-        listState.interactionSource.interactions.collect { if (it is DragInteraction.Start) controller.selectedMessageId = null }
+        listState.interactionSource.interactions.collect {
+            if (it is DragInteraction.Start) {
+                controller.selectedMessageId = null
+                following = false
+            }
+        }
     }
     val showGoDown by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 120 } }
 
@@ -286,22 +293,27 @@ fun ChatScreen(
                                     maxWidth = bubbleMax,
                                 )
                                 Row.Typing -> TypingBubble(run)
-                                Row.Summarizing -> SummarizingBubble()
-                                is Row.Warning -> WarningBubble(
-                                    lines = row.lines,
-                                    maxWidth = bubbleMax,
-                                    onDismiss = controller::dismissWarnings,
-                                )
-                                is Row.Error -> ErrorBubble(
-                                    text = row.text,
-                                    maxWidth = bubbleMax,
-                                    onRetry = { guard(controller::retry) },
-                                    onDetails = controller.lastErrorRequest?.let { json -> { errorDetailsJson = json } },
-                                    onDismiss = controller::dismissError,
-                                )
                             }
                         }
                     }
+                }
+                Column(
+                    Modifier.align(Alignment.TopCenter).padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (warnings.isNotEmpty()) {
+                        WarningBubble(lines = warnings, maxWidth = bubbleMax, onDismiss = controller::dismissWarnings)
+                    }
+                    error?.let {
+                        ErrorBubble(
+                            text = it,
+                            maxWidth = bubbleMax,
+                            onRetry = { guard(controller::retry) },
+                            onDetails = controller.lastErrorRequest?.let { json -> { errorDetailsJson = json } },
+                            onDismiss = controller::dismissError,
+                        )
+                    }
+                    if (summarizing) SummarizingBubble()
                 }
                 if (showGoDown) {
                     Box(
@@ -312,7 +324,7 @@ fun ChatScreen(
                             .clip(CircleShape)
                             .background(c.bgSecondary)
                             .border(1.dp, c.borderPrimary, CircleShape)
-                            .pressable { scope.launch { listState.animateScrollToItem(0) } },
+                            .pressable { following = true; scope.launch { listState.animateScrollToItem(0) } },
                         contentAlignment = Alignment.Center,
                     ) { Text("↓", color = c.textPrimary, fontSize = 22.sp, modifier = Modifier.padding(bottom = 3.dp)) }
                 }
