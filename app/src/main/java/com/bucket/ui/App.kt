@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -27,7 +28,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bucket.AppContainer
@@ -72,6 +75,15 @@ private sealed interface GroupSheet {
 }
 
 private const val ASKED_NOTIFICATIONS_KEY = "__next.askedNotifications"
+
+/**
+ * Reports `height - imePx`: the view stays pinned to the screen bottom and is uncovered by the IME's own
+ * window, instead of jumping when the window is resized and flagged by `isImeVisible` afterwards.
+ */
+private fun Modifier.imeCollapse(imePx: Int): Modifier = layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints)
+    layout(placeable.width, (placeable.height - imePx).coerceAtLeast(0)) { placeable.place(0, 0) }
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -237,6 +249,7 @@ fun App(container: AppContainer) {
         )
     }
     val keyboard = WindowInsets.isImeVisible
+    val imePx = WindowInsets.ime.getBottom(LocalDensity.current)
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().background(Bucket.colors.bgPrimary).statusBarsPadding().imePadding()) {
@@ -263,18 +276,16 @@ fun App(container: AppContainer) {
                     MenuList(home, actions)
                 }
             }
-            if (!(isChat && keyboard)) {
-                TabBar(
-                    hasChat = hasChat,
-                    isChat = isChat,
-                    onSettings = { route = Route.Settings },
-                    onNew = { editorCharacterId = null; route = Route.Editor },
-                    onMenu = { chatTab = false },
-                    onChat = { chatTab = true },
-                    onCloseChat = { openChat = null; chatTab = false },
-                    modifier = Modifier.navigationBarsPadding(),
-                )
-            }
+            TabBar(
+                hasChat = hasChat,
+                isChat = isChat,
+                onSettings = { route = Route.Settings },
+                onNew = { editorCharacterId = null; route = Route.Editor },
+                onMenu = { chatTab = false },
+                onChat = { chatTab = true },
+                onCloseChat = { openChat = null; chatTab = false },
+                modifier = Modifier.navigationBarsPadding().imeCollapse(if (isChat) imePx else 0),
+            )
         }
         val history = chatController?.takeIf { isChat && it.historyOpen }
         if (history != null) {
