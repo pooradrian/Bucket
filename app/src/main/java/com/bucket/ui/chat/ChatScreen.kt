@@ -23,7 +23,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -59,6 +58,7 @@ import com.bucket.data.db.KvEntity
 import com.bucket.data.rag.MEMORY_MIN_MESSAGES_FOR_BACKFILL
 import com.bucket.data.rag.getMemoryConfig
 import com.bucket.data.rag.memoryScopeId
+import com.bucket.ui.EndCursorTextField
 import com.bucket.ui.home.pressable
 import com.bucket.ui.theme.Bucket
 import kotlinx.coroutines.Job
@@ -389,7 +389,7 @@ fun ChatScreen(
                         contentAlignment = Alignment.CenterStart,
                     ) {
                         if (controller.input.isEmpty()) Text("Message...", style = textStyle.copy(color = c.textMuted))
-                        BasicTextField(
+                        EndCursorTextField(
                             value = controller.input,
                             onValueChange = { controller.input = it },
                             enabled = !sending && canRequest,
