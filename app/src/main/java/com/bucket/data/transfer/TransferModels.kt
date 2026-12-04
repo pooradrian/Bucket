@@ -33,6 +33,7 @@ data class BukSummary(
     val quickCharacters: Int,
     val folders: Int,
     val memories: Int,
+    val regexScripts: Int,
     val settings: Boolean,
     val skippedCharacters: List<String>,
 )

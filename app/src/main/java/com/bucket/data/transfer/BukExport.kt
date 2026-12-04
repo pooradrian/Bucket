@@ -6,6 +6,8 @@ import com.bucket.data.db.BucketDatabase
 import com.bucket.data.db.ChatMessageEntity
 import com.bucket.data.db.ChatSessionEntity
 import com.bucket.data.db.QuickCharacterEntity
+import com.bucket.data.prompt.RegexScriptStore
+import com.bucket.prompt.RegexScripts
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlinx.serialization.json.JsonObject
@@ -41,6 +43,9 @@ internal class BukExporter(
             val prompt = parseJson(raw) as JsonObject
             val clean = JsonObject(prompt.filterKeys { it != "apiUrl" && it != "apiKey" })
             zip.addText("Bucket/prompt.json", pretty(clean))
+        }
+        RegexScripts.parseList(kv.get(RegexScriptStore.KEY)).takeIf { it.isNotEmpty() }?.let { scripts ->
+            zip.addText("Bucket/regex.json", RegexScripts.serializeListPretty(scripts))
         }
     }
 

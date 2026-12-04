@@ -52,12 +52,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bucket.chat.GenerationRun
 import com.bucket.data.chat.ChatMessage
 import com.bucket.data.db.KvEntity
 import com.bucket.data.rag.MEMORY_MIN_MESSAGES_FOR_BACKFILL
 import com.bucket.data.rag.getMemoryConfig
 import com.bucket.data.rag.memoryScopeId
+import com.bucket.prompt.RegexEngine
+import com.bucket.prompt.RegexMode
+import com.bucket.prompt.RegexPlacement
 import com.bucket.ui.EndCursorTextField
 import com.bucket.ui.home.pressable
 import com.bucket.ui.theme.Bucket
@@ -117,6 +121,10 @@ fun ChatScreen(
     val selectedQc = controller.selectedQc
     val sending = run != null || controller.isBusy()
     val messages = controller.displayed
+    val displayScripts by controller.container.regexScripts.observe().collectAsStateWithLifecycle(emptyList())
+    val depthById = remember(messages) {
+        messages.withIndex().associate { (i, m) -> m.id to (messages.lastIndex - i) }
+    }
 
     val rows: List<Row> = buildList {
         val replaceId = run?.replaceMessageId
@@ -254,8 +262,15 @@ fun ChatScreen(
                                     if (live != null && live.content.isEmpty()) {
                                         TypingBubble(live)
                                     } else {
+                                        val effective = if (live != null) m.copy(content = live.content, thinkingMs = live.thinkingMs, rag = live.rag) else m
+                                        val depth = if (live != null) 0 else depthById[m.id] ?: 0
+                                        val shown = remember(m.id, effective.content, depth, displayScripts) {
+                                            if (effective.role == "user") effective.content
+                                            else RegexEngine.apply(effective.content, displayScripts, RegexPlacement.AiOutput, depth, RegexMode.Display)
+                                        }
                                         MessageRow(
-                                            m = if (live != null) m.copy(content = live.content, thinkingMs = live.thinkingMs, rag = live.rag) else m,
+                                            m = effective,
+                                            displayContent = shown,
                                             live = live,
                                             rag = live?.rag ?: m.rag,
                                             speaker = speakerOf(m, null),
@@ -278,20 +293,26 @@ fun ChatScreen(
                                         )
                                     }
                                 }
-                                is Row.Live -> MessageRow(
-                                    m = ChatMessage("__streaming__", "assistant", row.run.content, 0, row.run.thinkingMs, rag = row.run.rag),
-                                    live = row.run,
-                                    rag = row.run.rag,
-                                    speaker = speakerOf(null, row.run),
-                                    isLastAssistant = false,
-                                    sending = true,
-                                    controller = controller,
-                                    expanded = expandedThoughts["__live__"] == true,
-                                    onToggle = { expandedThoughts["__live__"] = expandedThoughts["__live__"] != true },
-                                    onCopy = {},
-                                    onRegenerate = {},
-                                    maxWidth = bubbleMax,
-                                )
+                                is Row.Live -> {
+                                    val shown = remember(row.run.content, displayScripts) {
+                                        RegexEngine.apply(row.run.content, displayScripts, RegexPlacement.AiOutput, 0, RegexMode.Display)
+                                    }
+                                    MessageRow(
+                                        m = ChatMessage("__streaming__", "assistant", row.run.content, 0, row.run.thinkingMs, rag = row.run.rag),
+                                        displayContent = shown,
+                                        live = row.run,
+                                        rag = row.run.rag,
+                                        speaker = speakerOf(null, row.run),
+                                        isLastAssistant = false,
+                                        sending = true,
+                                        controller = controller,
+                                        expanded = expandedThoughts["__live__"] == true,
+                                        onToggle = { expandedThoughts["__live__"] = expandedThoughts["__live__"] != true },
+                                        onCopy = {},
+                                        onRegenerate = {},
+                                        maxWidth = bubbleMax,
+                                    )
+                                }
                                 Row.Typing -> TypingBubble(run)
                             }
                         }

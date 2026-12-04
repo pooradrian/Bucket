@@ -96,6 +96,7 @@ fun timeLabel(ts: Long, locale: Locale = Locale.getDefault()): String =
 @Composable
 internal fun MessageRow(
     m: ChatMessage,
+    displayContent: String = m.content,
     live: GenerationRun?,
     rag: RetrievalInfo?,
     speaker: Speaker?,
@@ -121,7 +122,7 @@ internal fun MessageRow(
     val selected = !isLive && !carouselMode && controller.selectedMessageId == m.id
     val editing = !isLive && controller.editingMessageId == m.id
     val shape = bubbleShape(isUser)
-    val thought = splitThinking(m.content)
+    val thought = splitThinking(displayContent)
     val showThought = thought.hasThinking && (s.showThinking || thought.answer.isEmpty())
     // RN Android Text breaks lines with the high-quality strategy.
     val bodyStyle = TextStyle(
@@ -249,7 +250,7 @@ internal fun MessageRow(
                                 Text(formatted(thought.answer, s.forceItalic), style = bodyStyle)
                             }
                         } else if (!hidePlaceholder) {
-                            val displayText = if (!isUser && thought.hasThinking) thought.answer else m.content
+                            val displayText = if (!isUser && thought.hasThinking) thought.answer else displayContent
                             Text(formatted(displayText, s.forceItalic), style = bodyStyle)
                         }
                         if (!isLive) {

@@ -49,6 +49,7 @@ private enum class SettingsPage(val title: String) {
     PromptPlaceholders("Placeholders"),
     PromptHistory("History & Summarization"),
     PromptDisplacement("Word Displacement"),
+    PromptRegex("Regex Scripts"),
     Personas("Personas"),
     Lorebooks("Lorebooks & RAG"),
     LorebooksList("Lorebooks"),
@@ -84,6 +85,7 @@ private val SUB_MENUS: Map<SettingsPage, List<MenuEntry>> = mapOf(
         MenuEntry(SettingsPage.PromptPlaceholders, "Placeholders", "Every value you can insert"),
         MenuEntry(SettingsPage.PromptHistory, "History & Summarization", "Context cutoff and summary limits"),
         MenuEntry(SettingsPage.PromptDisplacement, "Word Displacement", "Rewrite rules applied to replies"),
+        MenuEntry(SettingsPage.PromptRegex, "Regex Scripts", "Find-and-replace rules for replies"),
     ),
     SettingsPage.Lorebooks to listOf(
         MenuEntry(SettingsPage.LorebooksList, "Lorebooks", "Create, import, and edit lorebooks"),
@@ -231,6 +233,7 @@ fun SettingsScreen(
                     SettingsPage.PromptPlaceholders -> PromptSettings(PromptSection.Placeholders, promptConfig, ::updatePrompt)
                     SettingsPage.PromptHistory -> PromptSettings(PromptSection.History, promptConfig, ::updatePrompt)
                     SettingsPage.PromptDisplacement -> PromptSettings(PromptSection.Displacement, promptConfig, ::updatePrompt)
+                    SettingsPage.PromptRegex -> RegexSettings(container)
                     SettingsPage.Personas -> PersonasSettings(promptConfig, promptLoaded, ::updatePrompt)
                     SettingsPage.LorebooksList -> LorebooksSettings(LorebooksSection.List, container, promptConfig, ::updatePrompt)
                     SettingsPage.LorebooksRag -> LorebooksSettings(LorebooksSection.Rag, container, promptConfig, ::updatePrompt)

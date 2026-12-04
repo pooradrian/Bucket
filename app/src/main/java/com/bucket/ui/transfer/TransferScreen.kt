@@ -362,6 +362,7 @@ private fun bukMessage(s: BukSummary): String = buildString {
     if (s.quickCharacters > 0) append(", ${s.quickCharacters} quick characters")
     if (s.folders > 0) append(", ${s.folders} folders")
     if (s.memories > 0) append(", ${s.memories} memories")
+    if (s.regexScripts > 0) append(", ${s.regexScripts} regex scripts")
     if (s.settings) append(", and settings")
     if (s.skippedCharacters.isNotEmpty()) {
         append("\n\nSkipped ${s.skippedCharacters.size} duplicate(s): ${s.skippedCharacters.joinToString(", ")}")

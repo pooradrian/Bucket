@@ -321,6 +321,7 @@ fun App(container: AppContainer) {
                     isLastAssistant = targetMsg.id == lastAssistantId,
                     sending = sending,
                     controller = activeChat,
+                    depth = msgs.indexOfFirst { it.id == targetMsg.id }.let { if (it < 0) 0 else msgs.lastIndex - it },
                     origin = activeChat.carouselOrigin,
                     onReady = { activeChat.carouselReady = true },
                     onRegenerate = { guardRequest(activeChat::regenerate) },

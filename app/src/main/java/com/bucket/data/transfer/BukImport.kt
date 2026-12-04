@@ -9,6 +9,8 @@ import com.bucket.data.db.GroupChatMemberEntity
 import com.bucket.data.db.KvEntity
 import com.bucket.data.db.MemoryEntity
 import com.bucket.data.db.QuickCharacterEntity
+import com.bucket.data.prompt.RegexScriptStore
+import com.bucket.prompt.RegexScripts
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlinx.serialization.json.JsonArray
@@ -59,7 +61,7 @@ internal class BukImporter(
         val importedSessions = persistSessions(zip, sessions, validChars, existingGroups + importedGroups, existingSessions)
         val importedMemories = persistMemories(memories, origIds, validChars, existingSessions, importedSessions)
         val importedQcs = persistQuickCharacters(zip, quickCharacters, validChars, existingSessions + importedSessions)
-        val importedSettings = importConfig(zip)
+        val (importedSettings, importedRegex) = importConfig(zip)
 
         return BukSummary(
             characters = savedCharacters,
@@ -69,6 +71,7 @@ internal class BukImporter(
             quickCharacters = importedQcs,
             folders = importedFolders.size,
             memories = importedMemories,
+            regexScripts = importedRegex,
             settings = importedSettings,
             skippedCharacters = skipped,
         )
@@ -389,8 +392,9 @@ internal class BukImporter(
         return imported
     }
 
-    private suspend fun importConfig(zip: Map<String, ByteArray>): Boolean {
+    private suspend fun importConfig(zip: Map<String, ByteArray>): Pair<Boolean, Int> {
         var importedSettings = false
+        var importedRegex = 0
         zip["Bucket/settings.json"]?.let { data ->
             runCatching {
                 val imported = parseJson(data.toString(Charsets.UTF_8)) as JsonObject
@@ -406,7 +410,18 @@ internal class BukImporter(
                 kv.put(KvEntity("promptConfig", TransferRepository.mergePrompt(current, imported).toString()))
             }.onFailure { Log.w(TransferRepository.TAG, "Failed to import prompt config", it) }
         }
-        return importedSettings
+        zip["Bucket/regex.json"]?.let { data ->
+            runCatching {
+                val incoming = RegexScripts.parseList(data.toString(Charsets.UTF_8))
+                if (incoming.isNotEmpty()) {
+                    val current = RegexScripts.parseList(kv.get(RegexScriptStore.KEY))
+                    val merged = RegexScripts.merge(current, incoming)
+                    kv.put(KvEntity(RegexScriptStore.KEY, RegexScripts.serializeList(merged)))
+                    importedRegex = merged.size - current.size
+                }
+            }.onFailure { Log.w(TransferRepository.TAG, "Failed to import regex scripts", it) }
+        }
+        return importedSettings to importedRegex
     }
 
     private suspend fun restoreAttachments(zip: Map<String, ByteArray>, session: SessionImport, saved: MutableList<Attachment>) {

@@ -7,6 +7,7 @@ import com.bucket.data.chat.ChatRepository
 import com.bucket.data.chat.QuickCharacter
 import com.bucket.data.chat.ReplyVariant
 import com.bucket.data.prompt.PromptConfigStore
+import com.bucket.data.prompt.RegexScriptStore
 import com.bucket.data.providers.ProviderRepository
 import com.bucket.data.rag.Embedder
 import com.bucket.data.rag.MemoryContextInput
@@ -22,6 +23,10 @@ import com.bucket.data.rag.retrieveRelevantLorebook
 import com.bucket.prompt.Displacement
 import com.bucket.prompt.DisplacementRule
 import com.bucket.prompt.PromptEngine
+import com.bucket.prompt.RegexEngine
+import com.bucket.prompt.RegexMode
+import com.bucket.prompt.RegexPlacement
+import com.bucket.prompt.RegexScript
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
@@ -80,6 +85,7 @@ class GenerationEngine(
     private val chats: ChatRepository,
     private val providers: ProviderRepository,
     private val prompts: PromptConfigStore,
+    private val regexScripts: RegexScriptStore,
     private val endpoint: Endpoint,
     private val embedder: Embedder,
     private val memories: MemoryRepository,
@@ -160,6 +166,7 @@ class GenerationEngine(
         var request: RawRequest? = null
         var rules: List<DisplacementRule> = emptyList()
         var seed = 0L
+        var scripts: List<RegexScript> = emptyList()
         var ragInfo: RetrievalInfo? = null
         val members = req.members
         val qcs = if (members != null) emptyList() else req.quickCharacters
@@ -173,7 +180,14 @@ class GenerationEngine(
             else -> ""
         }
 
-        fun displayed() = PromptEngine.stripSpeakerNamePrefixes(Displacement.apply(raw.toString(), rules, seed), speakerNames)
+        fun displayed() = PromptEngine.stripSpeakerNamePrefixes(
+            Displacement.apply(
+                RegexEngine.apply(raw.toString(), scripts, RegexPlacement.AiOutput, mode = RegexMode.Source),
+                rules,
+                seed,
+            ),
+            speakerNames,
+        )
 
         fun flush() {
             val shown = displayed()
@@ -212,6 +226,7 @@ class GenerationEngine(
         try {
             val config = prompts.load()
             rules = Displacement.parse(config.wordDisplacements)
+            scripts = regexScripts.load()
             seed = Random.nextLong(0x7fffffff)
             val parent = req.character.toPrompt()
             val full = req.history.map { it.toPrompt() }
@@ -309,8 +324,15 @@ class GenerationEngine(
             }
             flush()
             val finalNames = if (members != null) members.map { it.name } else if (qc != null) listOf(qc.name, parent.name) + qcs.map { it.name } else listOf(parent.name) + qcs.map { it.name }
-            // Order matters (1.x): strip "[Name]: " prefixes first, then apply displacements.
-            val content = Displacement.apply(PromptEngine.stripSpeakerNamePrefixes(result.content, finalNames), rules, seed)
+            // Order matters: strip "[Name]: " prefixes first, then regex scripts, then displacements.
+            val content = Displacement.apply(
+                PromptEngine.stripSpeakerNamePrefixes(
+                    RegexEngine.apply(result.content, scripts, RegexPlacement.AiOutput, mode = RegexMode.Source),
+                    finalNames,
+                ),
+                rules,
+                seed,
+            )
             if (content.isBlank()) throw EndpointException("The model returned an empty response. Try again, or use Continue.")
             if (thinkingMs == null) {
                 val split = splitThinking(content)

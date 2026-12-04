@@ -16,6 +16,7 @@ import com.bucket.debug.UsbDebugBridge
 import com.bucket.data.db.KvEntity
 import com.bucket.data.prompt.PromptConfigStore
 import com.bucket.data.prompt.PromptKv
+import com.bucket.data.prompt.RegexScriptStore
 import com.bucket.data.providers.ProviderRepository
 import com.bucket.data.rag.Embedder
 import com.bucket.data.rag.EmbeddingRuntime
@@ -75,6 +76,7 @@ class AppContainer(
         providerKey = { id -> providers.getKey(id) },
     )
     val attachments = chats.attachmentStore
+    val regexScripts = RegexScriptStore(db.kvDao())
     val endpoint = Endpoint(attachments)
     val embeddingRuntime = EmbeddingRuntime(appContext.filesDir)
     val modelFiles = ModelFiles(appContext.filesDir)
@@ -85,7 +87,7 @@ class AppContainer(
     val settingsStore = SettingsStore(db.kvDao(), onLog = { type, stats -> events.log(type, stats) })
     val notifier = ReplyNotifier(appContext)
     val generation = GenerationEngine(
-        appScope, chats, providers, prompts, endpoint, embedder, memories, summarizer,
+        appScope, chats, providers, prompts, regexScripts, endpoint, embedder, memories, summarizer,
         onReplySaved = { appScope.launch { notifier.notifyReply(settingsStore.load()) } },
         onLog = { type, stats -> events.log(type, stats) },
     )

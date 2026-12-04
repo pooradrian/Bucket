@@ -68,6 +68,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bucket.chat.GenerationRun
 import com.bucket.chat.formatThinkingDuration
 import com.bucket.chat.splitThinking
@@ -75,6 +76,9 @@ import com.bucket.chat.visibleReplyText
 import com.bucket.data.chat.ChatMessage
 import com.bucket.data.chat.ReplyVariant
 import com.bucket.data.chat.VariantDeck
+import com.bucket.prompt.RegexEngine
+import com.bucket.prompt.RegexMode
+import com.bucket.prompt.RegexPlacement
 import com.bucket.ui.EndCursorTextField
 import com.bucket.ui.home.pressable
 import com.bucket.ui.theme.Bucket
@@ -100,6 +104,7 @@ internal fun CarouselOverlay(
     isLastAssistant: Boolean,
     sending: Boolean,
     controller: ChatController,
+    depth: Int = 0,
     origin: BubbleOrigin? = null,
     onReady: () -> Unit = {},
     onRegenerate: () -> Unit,
@@ -154,6 +159,9 @@ internal fun CarouselOverlay(
     }
 
     val isUser = message.role == "user"
+    val displayScripts by controller.container.regexScripts.observe().collectAsStateWithLifecycle(emptyList())
+    fun displayed(text: String): String =
+        if (isUser) text else RegexEngine.apply(text, displayScripts, RegexPlacement.AiOutput, depth, RegexMode.Display)
     val showCounter = !isUser && message.variants.isNotEmpty()
     val page = pager.currentPage.coerceIn(0, (deck.size - 1).coerceAtLeast(0))
     val currentEntry = deck.getOrNull(page)
@@ -237,6 +245,7 @@ internal fun CarouselOverlay(
                             val isLiveSlot = idx == livePos
                             val isCenterEntry = idx == initialPage
                             val shownContent = if (isLiveSlot && streamingThis) liveRun.content else entry.content
+                            val displayContent = remember(shownContent, displayScripts, depth) { displayed(shownContent) }
                             val shownThinking = if (isLiveSlot && streamingThis) liveRun.thinkingMs else entry.thinkingMs
                             val rag = if (isLiveSlot) (liveRun?.rag ?: message.rag) else null
                             val offset = abs((pager.currentPage - idx) + pager.currentPageOffsetFraction).coerceIn(0f, 1f)
@@ -265,7 +274,7 @@ internal fun CarouselOverlay(
                                 CarouselCard(
                                     message = message,
                                     entry = entry,
-                                    content = shownContent,
+                                    content = displayContent,
                                     thinkingMs = shownThinking,
                                     rag = rag,
                                     isLiveStreaming = isLiveSlot && streamingThis,
@@ -400,7 +409,7 @@ internal fun CarouselOverlay(
                 CarouselCard(
                     message = message,
                     entry = centerEntry,
-                    content = if (isLiveSlot && streamingThis) liveRun.content else centerEntry.content,
+                    content = displayed(if (isLiveSlot && streamingThis) liveRun.content else centerEntry.content),
                     thinkingMs = if (isLiveSlot && streamingThis) liveRun.thinkingMs else centerEntry.thinkingMs,
                     rag = if (isLiveSlot) (liveRun?.rag ?: message.rag) else null,
                     isLiveStreaming = isLiveSlot && streamingThis,
