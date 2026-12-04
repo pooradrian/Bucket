@@ -53,11 +53,16 @@ class HomeActions(
 )
 
 @Composable
-fun MenuList(data: HomeData?, actions: HomeActions, modifier: Modifier = Modifier) {
+fun MenuList(
+    data: HomeData?,
+    actions: HomeActions,
+    expandedFolders: Set<String>,
+    onToggleFolder: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val c = Bucket.colors
     val d = Bucket.dimens
     var query by remember { mutableStateOf("") }
-    var expanded by remember { mutableStateOf(emptySet<String>()) }
     var confirmDelete by remember { mutableStateOf<String?>(null) }
 
     Column(modifier.fillMaxSize()) {
@@ -99,7 +104,7 @@ fun MenuList(data: HomeData?, actions: HomeActions, modifier: Modifier = Modifie
             }
             return@Column
         }
-        val items = remember(data, query, expanded) { buildMenuItems(data, query, expanded) }
+        val items = remember(data, query, expandedFolders) { buildMenuItems(data, query, expandedFolders) }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp)) {
             if (items.isEmpty()) {
                 item {
@@ -119,7 +124,7 @@ fun MenuList(data: HomeData?, actions: HomeActions, modifier: Modifier = Modifie
                         item.characterCount,
                         item.expanded,
                         confirming = confirmDelete == item.key,
-                        onToggle = { expanded = if (item.expanded) expanded - item.folder.id else expanded + item.folder.id },
+                        onToggle = { onToggleFolder(item.folder.id) },
                         onRename = { actions.renameFolder(item.folder) },
                         onDelete = { confirmDelete = item.key },
                         onConfirm = { confirmDelete = null; actions.deleteFolder(item.folder) },

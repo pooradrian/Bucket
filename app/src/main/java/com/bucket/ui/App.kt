@@ -25,6 +25,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -92,6 +93,12 @@ fun App(container: AppContainer) {
     val scope = rememberCoroutineScope()
     var route by rememberSaveable { mutableStateOf(Route.Home) }
     var openChat by remember { mutableStateOf<OpenChat?>(null) }
+    val expandedFolders = rememberSaveable(
+        stateSaver = listSaver<Set<String>, String>(
+            save = { it.toList() },
+            restore = { it.toSet() },
+        ),
+    ) { mutableStateOf(emptySet<String>()) }
     var chatTab by remember { mutableStateOf(false) }
     var lastBack by remember { mutableLongStateOf(0L) }
     val home: HomeData? by remember { container.home.observe() }.collectAsStateWithLifecycle(null)
@@ -273,7 +280,16 @@ fun App(container: AppContainer) {
                         null -> Unit
                     }
                 } else {
-                    MenuList(home, actions)
+                    MenuList(
+                        data = home,
+                        actions = actions,
+                        expandedFolders = expandedFolders.value,
+                        onToggleFolder = { id ->
+                            expandedFolders.value =
+                                if (id in expandedFolders.value) expandedFolders.value - id
+                                else expandedFolders.value + id
+                        },
+                    )
                 }
             }
             TabBar(
