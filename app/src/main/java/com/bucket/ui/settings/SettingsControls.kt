@@ -36,6 +36,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bucket.ui.home.pressable
+import com.bucket.ui.trapArrows
 import com.bucket.ui.theme.Bucket
 
 @Composable
@@ -220,7 +221,7 @@ internal fun SettingsTextField(
                     capitalization = if (numeric) KeyboardCapitalization.None else capitalization,
                     keyboardType = if (numeric) KeyboardType.Decimal else KeyboardType.Text,
                 ),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().trapArrows(),
             )
         }
         if (resetTo != null && value != resetTo) {

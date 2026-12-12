@@ -95,7 +95,7 @@ fun OutlinedField(
                     keyboardType = if (numeric) KeyboardType.Number else KeyboardType.Text,
                 ),
                 visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().trapArrows(),
             )
         }
     }

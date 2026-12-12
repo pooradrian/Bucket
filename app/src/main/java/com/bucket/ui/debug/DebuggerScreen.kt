@@ -48,6 +48,7 @@ import com.bucket.debug.DebuggerIO
 import com.bucket.debug.DebuggerLogType
 import com.bucket.debug.VerboseController
 import com.bucket.ui.home.pressable
+import com.bucket.ui.trapArrows
 import com.bucket.ui.theme.Bucket
 import kotlinx.coroutines.launch
 
@@ -186,7 +187,7 @@ fun DebuggerScreen(container: AppContainer, onClose: () -> Unit) {
                     cursorBrush = SolidColor(c.accent),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                     keyboardActions = KeyboardActions(onSend = { submit() }),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().trapArrows(),
                 )
             }
             Box(

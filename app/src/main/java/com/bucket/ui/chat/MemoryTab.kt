@@ -42,6 +42,7 @@ import com.bucket.data.rag.groupMemoriesByChat
 import com.bucket.data.rag.memoryScopeId
 import com.bucket.prompt.PromptConfig
 import com.bucket.ui.OutlinedField
+import com.bucket.ui.trapArrows
 import com.bucket.ui.home.pressable
 import com.bucket.ui.theme.Bucket
 import java.text.DateFormat
@@ -430,7 +431,8 @@ private fun MemoryItem(
                         .clip(shape)
                         .background(c.bgSecondary)
                         .border(1.dp, c.borderPrimary, shape)
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                        .trapArrows(),
                 )
             } else {
                 Text(memory.text, color = c.textPrimary, fontSize = 14.sp)

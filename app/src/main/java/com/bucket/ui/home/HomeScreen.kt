@@ -38,6 +38,7 @@ import com.bucket.data.home.MenuItem
 import com.bucket.data.home.WELCOME_ID
 import com.bucket.data.home.buildMenuItems
 import com.bucket.ui.theme.Bucket
+import com.bucket.ui.trapArrows
 
 class HomeActions(
     val openCharacter: (HomeCharacter) -> Unit,
@@ -85,7 +86,7 @@ fun MenuList(
                     textStyle = style,
                     cursorBrush = SolidColor(c.textPrimary),
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Search),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().trapArrows(),
                 )
             }
             if (query.isNotEmpty()) {
