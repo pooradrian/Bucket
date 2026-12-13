@@ -73,6 +73,24 @@ data class ChatMessage(
     fun toPrompt() = PromptMessage(id, role, content, characterId.ifEmpty { null }, speakerName.ifEmpty { null }, attachments)
 }
 
+/** Summary marker stored in an assistant message's content, as in 1.x. */
+const val SUMMARY_PREFIX = "[Summary]"
+
+val ChatMessage.isSummaryMessage: Boolean get() = role == "assistant" && content.startsWith(SUMMARY_PREFIX)
+
+fun ChatMessage.summaryText(): String = content.removePrefix(SUMMARY_PREFIX).trimStart()
+
+/**
+ * What the prompt sees: every summary bubble plus the messages after the last one.
+ * Messages a summary covers stay visible in the UI but are left out here; deleting
+ * the bubble puts them back. Old-style summaries sit at the top, so nothing is covered.
+ */
+fun List<ChatMessage>.promptVisibleMessages(): List<ChatMessage> {
+    val lastSummary = indexOfLast { it.isSummaryMessage }
+    if (lastSummary < 0) return this
+    return filterIndexed { i, m -> m.isSummaryMessage || i > lastSummary }
+}
+
 data class QuickCharacter(
     val id: String,
     val sessionId: String,
@@ -201,19 +219,33 @@ class ChatRepository(private val db: BucketDatabase, private val crypto: FieldCr
     }
 
     /**
-     * 1.x summarizeMessages: the summary block is rewritten with fresh ids at the top of the session
-     * and the replaced messages are dropped, all in one transaction.
+     * Inserts [summary] right after [afterMessageId] (the last message it covers; covered
+     * messages are kept), optionally rewriting one merged bubble and deleting the other
+     * bubbles it absorbed, all in one transaction. Summary rows carry no attachments.
      */
-    suspend fun replaceSummaryBlock(sessionId: String, summaries: List<ChatMessage>, deleteIds: List<String>) {
-        val orphaned = deleteIds.flatMap { dao.attachmentsOfMessage(it) }
+    suspend fun addSummary(
+        sessionId: String,
+        summary: ChatMessage,
+        afterMessageId: String,
+        mergeKeepId: String? = null,
+        mergeContent: String? = null,
+        deleteSummaryIds: List<String> = emptyList(),
+    ) {
+        val afterSeq = dao.seqOfMessage(afterMessageId)
         db.withTransaction {
-            for (m in summaries.asReversed()) {
-                dao.prependMessage(m.id, sessionId, m.role, crypto.encrypt(m.content), m.timestamp)
+            val seq = if (afterSeq != null) {
+                dao.shiftSeqAfter(sessionId, afterSeq)
+                afterSeq + 1
+            } else {
+                (dao.maxSeq(sessionId) ?: 0L) + 1
             }
-            for (id in deleteIds) dao.deleteMessage(id)
+            dao.insertMessageAt(summary.id, sessionId, summary.role, crypto.encrypt(summary.content), summary.timestamp, seq)
+            if (mergeKeepId != null && mergeContent != null) {
+                dao.updateMessageContent(mergeKeepId, crypto.encrypt(mergeContent))
+            }
+            for (id in deleteSummaryIds) dao.deleteMessage(id)
         }
-        synchronized(ragCache) { deleteIds.forEach { ragCache.remove(it) } }
-        purgeAttachments(orphaned)
+        synchronized(ragCache) { deleteSummaryIds.forEach { ragCache.remove(it) } }
     }
 
     fun newGreeting(character: ChatCharacter, now: Long = System.currentTimeMillis()): ChatMessage? =

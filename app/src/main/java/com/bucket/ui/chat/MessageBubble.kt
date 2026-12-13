@@ -69,6 +69,8 @@ import com.bucket.chat.splitThinking
 import com.bucket.chat.visibleReplyText
 import com.bucket.data.chat.ChatMessage
 import com.bucket.data.chat.VariantDeck
+import com.bucket.data.chat.isSummaryMessage
+import com.bucket.data.chat.summaryText
 import com.bucket.ui.EndCursorTextField
 import com.bucket.ui.home.pressable
 import com.bucket.ui.theme.Bucket
@@ -92,6 +94,9 @@ internal fun bubbleShape(isUser: Boolean): RoundedCornerShape {
 fun timeLabel(ts: Long, locale: Locale = Locale.getDefault()): String =
     SimpleDateFormat(DateFormat.getBestDateTimePattern(locale, "jjmm"), locale).format(Date(ts))
 
+fun dateTimeLabel(ts: Long, locale: Locale = Locale.getDefault()): String =
+    SimpleDateFormat(DateFormat.getBestDateTimePattern(locale, "MMMdjjmm"), locale).format(Date(ts))
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun MessageRow(
@@ -109,6 +114,7 @@ internal fun MessageRow(
     onRegenerate: () -> Unit,
     onOpenAttachment: ((Int) -> Unit)? = null,
     hidden: Boolean = false,
+    summaryDetail: String? = null,
     onMeasureBubble: (BubbleOrigin) -> Unit = {},
     onOpenCarousel: () -> Unit = { controller.carouselMessageId = m.id },
     maxWidth: Dp,
@@ -118,9 +124,11 @@ internal fun MessageRow(
     val s = Bucket.settings
     val isUser = m.role == "user"
     val isLive = live != null
+    val isSummary = m.isSummaryMessage
     val carouselMode = s.messageEditMode != "inline"
-    val selected = !isLive && !carouselMode && controller.selectedMessageId == m.id
+    val selected = !isLive && (isSummary || !carouselMode) && controller.selectedMessageId == m.id
     val editing = !isLive && controller.editingMessageId == m.id
+    var summaryExpanded by remember(m.id) { mutableStateOf(false) }
     val shape = bubbleShape(isUser)
     val thought = splitThinking(displayContent)
     val showThought = thought.hasThinking && (s.showThinking || thought.answer.isEmpty())
@@ -149,7 +157,14 @@ internal fun MessageRow(
         }
     }
 
-    Box(Modifier.fillMaxWidth().padding(bottom = 8.dp), contentAlignment = if (isUser) Alignment.CenterEnd else Alignment.CenterStart) {
+    Box(
+        Modifier.fillMaxWidth().padding(bottom = 8.dp),
+        contentAlignment = when {
+            isSummary -> Alignment.Center
+            isUser -> Alignment.CenterEnd
+            else -> Alignment.CenterStart
+        },
+    ) {
         Column(Modifier.widthIn(max = maxWidth), horizontalAlignment = if (isUser) Alignment.End else Alignment.Start) {
             if (speaker != null) {
                 val mode = s.showGroupCharNames
@@ -190,12 +205,20 @@ internal fun MessageRow(
                     }
                     .clip(shape)
                     .background(if (isUser) c.userBubbleBg else c.bgSecondary)
-                    .then(if (isUser) Modifier else Modifier.border(1.dp, c.borderPrimary, shape))
+                    .then(if (isUser) Modifier else Modifier.border(1.dp, if (isSummary) c.accent else c.borderPrimary, shape))
                     .combinedClickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
-                        onClick = toggleSelect,
-                        onLongClick = toggleSelect,
+                        onClick = { if (isSummary) summaryExpanded = !summaryExpanded else toggleSelect() },
+                        onLongClick = {
+                            if (isSummary) {
+                                if (!isLive && !editing) {
+                                    controller.selectedMessageId = if (selected) null else m.id
+                                }
+                            } else {
+                                toggleSelect()
+                            }
+                        },
                     )
                     .padding(horizontal = 14.dp, vertical = 10.dp),
             ) {
@@ -216,6 +239,39 @@ internal fun MessageRow(
                         ActionRow(isUser) {
                             ActionButton("Save", onClick = controller::saveEdit)
                             ActionButton("Cancel", onClick = controller::cancelEdit)
+                        }
+                    }
+                    isSummary -> {
+                        val open = summaryExpanded || selected
+                        Text(
+                            (if (open) "▾ " else "▸ ") + "Summary" + (summaryDetail?.let { " · $it" } ?: ""),
+                            color = c.textMuted,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        if (open) {
+                            Text(
+                                formatted(m.summaryText(), s.forceItalic),
+                                style = bodyStyle.copy(color = c.textMuted),
+                                modifier = Modifier.padding(top = 4.dp),
+                            )
+                        }
+                        if (selected) {
+                            ActionRow(isUser) {
+                                ActionButton("Edit") { controller.startEdit(m) }
+                                ActionButton(
+                                    if (confirmingDelete) "Confirm" else "Delete",
+                                    danger = true,
+                                    confirm = confirmingDelete,
+                                ) {
+                                    if (confirmingDelete) {
+                                        confirmingDelete = false
+                                        controller.delete(m)
+                                    } else {
+                                        confirmingDelete = true
+                                    }
+                                }
+                            }
                         }
                     }
                     else -> {

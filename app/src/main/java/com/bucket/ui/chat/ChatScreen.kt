@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bucket.chat.GenerationRun
 import com.bucket.data.chat.ChatMessage
+import com.bucket.data.chat.isSummaryMessage
 import com.bucket.data.db.KvEntity
 import com.bucket.data.rag.MEMORY_MIN_MESSAGES_FOR_BACKFILL
 import com.bucket.data.rag.getMemoryConfig
@@ -125,13 +126,32 @@ fun ChatScreen(
     val depthById = remember(messages) {
         messages.withIndex().associate { (i, m) -> m.id to (messages.lastIndex - i) }
     }
+    val summaryDetails = remember(messages) {
+        val out = mutableMapOf<String, String>()
+        var start = 0
+        messages.forEachIndexed { idx, m ->
+            if (m.isSummaryMessage) {
+                val covered = messages.subList(start, idx).filterNot { it.isSummaryMessage }
+                out[m.id] = if (covered.isEmpty()) {
+                    dateTimeLabel(m.timestamp)
+                } else {
+                    val count = "${covered.size} message" + if (covered.size == 1) "" else "s"
+                    val first = dateTimeLabel(covered.first().timestamp)
+                    val last = dateTimeLabel(covered.last().timestamp)
+                    if (covered.size == 1 || first == last) "$count · $first" else "$count · $first – $last"
+                }
+                start = idx + 1
+            }
+        }
+        out
+    }
 
     val rows: List<Row> = buildList {
         val replaceId = run?.replaceMessageId
         if (run != null && replaceId == null) add(if (run.content.isEmpty()) Row.Typing else Row.Live(run))
         messages.asReversed().forEach { add(Row.Message(it, run?.takeIf { _ -> it.id == replaceId })) }
     }
-    val lastAssistantId = messages.lastOrNull()?.takeIf { it.role == "assistant" }?.id
+    val lastAssistantId = messages.lastOrNull()?.takeIf { it.role == "assistant" && !it.isSummaryMessage }?.id
 
     val group = controller.isGroup
     val members = controller.members
@@ -273,7 +293,8 @@ fun ChatScreen(
                                             displayContent = shown,
                                             live = live,
                                             rag = live?.rag ?: m.rag,
-                                            speaker = speakerOf(m, null),
+                                            speaker = if (m.isSummaryMessage) null else speakerOf(m, null),
+                                            summaryDetail = summaryDetails[m.id],
                                             isLastAssistant = m.id == lastAssistantId,
                                             sending = sending,
                                             controller = controller,

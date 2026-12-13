@@ -5,6 +5,10 @@ import com.bucket.chat.Endpoint
 import com.bucket.chat.EndpointConfig
 import com.bucket.data.chat.ChatMessage
 import com.bucket.data.chat.ChatRepository
+import com.bucket.data.chat.SUMMARY_PREFIX
+import com.bucket.data.chat.isSummaryMessage
+import com.bucket.data.chat.promptVisibleMessages
+import com.bucket.data.chat.summaryText
 import com.bucket.data.transfer.AttachmentStore
 import com.bucket.prompt.PromptConfig
 import com.bucket.prompt.PromptEngine
@@ -32,8 +36,6 @@ fun getSummarizationConfig(config: PromptConfig): SummarizationConfig {
     )
 }
 
-private const val SUMMARY_PREFIX = "[Summary]"
-
 private const val SUMMARY_PROMPT = """You are a conversation summarizer. Summarize the following roleplay conversation into a concise paragraph that captures:
 - Key events and plot points
 - Character interactions and relationships
@@ -41,8 +43,6 @@ private const val SUMMARY_PROMPT = """You are a conversation summarizer. Summari
 - Current situation/state
 
 Keep the summary under 200 words. Be factual and neutral. Do not add commentary."""
-
-private fun isSummary(message: ChatMessage) = message.role == "assistant" && message.content.startsWith(SUMMARY_PREFIX)
 
 class Summarizer(
     private val chats: ChatRepository,
@@ -54,15 +54,16 @@ class Summarizer(
         if (!summarization.enabled) return
         val messages = chats.messages(sessionId)
         if (messages.size < 4) return
-        if (messages.sumOf { PromptEngine.estimateTokens(it.content).toLong() } <= summarization.tokenThreshold) return
+        val visible = messages.promptVisibleMessages()
+        if (visible.sumOf { PromptEngine.estimateTokens(it.content).toLong() } <= summarization.tokenThreshold) return
 
-        val oldSummaries = messages.filter(::isSummary).sortedBy { it.timestamp }
-        val conversation = messages.filterNot(::isSummary)
+        val oldSummaries = messages.filter { it.isSummaryMessage }
+        val uncovered = visible.filterNot { it.isSummaryMessage }
 
         var splitIndex = -1
         var tokenCount = 0
-        for (i in conversation.indices.reversed()) {
-            val tokens = PromptEngine.estimateTokens(conversation[i].content)
+        for (i in uncovered.indices.reversed()) {
+            val tokens = PromptEngine.estimateTokens(uncovered[i].content)
             if (tokenCount + tokens > summarization.tokenThreshold) {
                 splitIndex = i
                 break
@@ -72,19 +73,21 @@ class Summarizer(
         if (splitIndex <= 0) return
 
         onSummarizing()
-        val toSummarize = conversation.take(splitIndex + 1)
-        val remaining = conversation.drop(splitIndex + 1)
+        val toSummarize = uncovered.take(splitIndex + 1)
         val summaryText = summarizeMessages(toSummarize, summarization, config)
         if (summaryText.isEmpty()) return
 
-        val lastOldTimestamp = oldSummaries.lastOrNull()?.timestamp ?: 0L
-        var summaries = oldSummaries + ChatMessage(
+        var insert = ChatMessage(
             id = UUID.randomUUID().toString(),
             role = "assistant",
             content = "$SUMMARY_PREFIX $summaryText",
-            timestamp = max(System.currentTimeMillis(), lastOldTimestamp + 1),
+            timestamp = max(System.currentTimeMillis(), (toSummarize.lastOrNull()?.timestamp ?: 0L) + 1),
         )
 
+        var summaries = oldSummaries + insert
+        var mergeKeepId: String? = null
+        var mergeContent: String? = null
+        var mergeDeleteIds = emptyList<String>()
         val maxSummaries = max(1, summarization.maxSummaries)
         while (summaries.size > maxSummaries) {
             val mergeCount = summaries.size - maxSummaries + 1
@@ -95,18 +98,26 @@ class Summarizer(
                 break
             }
             if (merged.isEmpty()) break
-            summaries = listOf(
-                ChatMessage(
-                    id = UUID.randomUUID().toString(),
-                    role = "assistant",
-                    content = "$SUMMARY_PREFIX $merged",
-                    timestamp = toMerge.last().timestamp,
-                ),
-            ) + summaries.drop(mergeCount)
+            val kept = toMerge.last()
+            val mergedContent = "$SUMMARY_PREFIX $merged"
+            if (kept.id == insert.id) {
+                insert = insert.copy(content = mergedContent)
+            } else {
+                mergeKeepId = kept.id
+                mergeContent = mergedContent
+            }
+            mergeDeleteIds = toMerge.dropLast(1).map { it.id }
+            summaries = listOf(kept.copy(content = mergedContent)) + summaries.drop(mergeCount)
         }
 
-        val finalSummaries = summaries.map { it.copy(id = UUID.randomUUID().toString()) }
-        chats.replaceSummaryBlock(sessionId, finalSummaries, oldSummaries.map { it.id } + toSummarize.map { it.id })
+        chats.addSummary(
+            sessionId = sessionId,
+            summary = insert,
+            afterMessageId = toSummarize.last().id,
+            mergeKeepId = mergeKeepId,
+            mergeContent = mergeContent,
+            deleteSummaryIds = mergeDeleteIds,
+        )
     }
 
     private suspend fun summarizeMessages(
@@ -117,11 +128,10 @@ class Summarizer(
         val digested = attachments?.digestMessages(messages)
         val bodyMessages = digested?.messages ?: messages
         val conversationText = bodyMessages.joinToString("\n\n") { message ->
-            val content = message.content
-            if (content.startsWith(SUMMARY_PREFIX)) {
-                content.replace(Regex("^\\[Summary\\]\\s*"), "")
+            if (message.isSummaryMessage) {
+                message.summaryText()
             } else {
-                "${if (message.role == "user") "User" else "Assistant"}: $content"
+                "${if (message.role == "user") "User" else "Assistant"}: ${message.content}"
             }
         }
         val endpointConfig = EndpointConfig(

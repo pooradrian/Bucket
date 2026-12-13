@@ -6,6 +6,7 @@ import com.bucket.data.chat.ChatMessage
 import com.bucket.data.chat.ChatRepository
 import com.bucket.data.chat.QuickCharacter
 import com.bucket.data.chat.ReplyVariant
+import com.bucket.data.chat.promptVisibleMessages
 import com.bucket.data.prompt.PromptConfigStore
 import com.bucket.data.prompt.RegexScriptStore
 import com.bucket.data.providers.ProviderRepository
@@ -270,7 +271,7 @@ class GenerationEngine(
             var lorebookContext: String? = null
             val retrieved = mutableListOf<String>()
             if (entries.isNotEmpty()) {
-                val queryTexts = prior.map { it.content } + if (req.continueMode) emptyList() else listOf(req.userText)
+                val queryTexts = prior.promptVisibleMessages().map { it.content } + if (req.continueMode) emptyList() else listOf(req.userText)
                 try {
                     retrieved += retrieveRelevantLorebook(queryTexts, entries, memoryRagConfig(config), config, embedder)
                     lorebookContext = buildRagInjection(retrieved).takeIf { it.isNotEmpty() }
@@ -287,13 +288,14 @@ class GenerationEngine(
                 null
             }
 
-            val trimmed = PromptEngine.historyWithoutLatestUserTurn(full, req.userText)
+            val visibleFull = req.history.promptVisibleMessages().map { it.toPrompt() }
+            val trimmed = PromptEngine.historyWithoutLatestUserTurn(visibleFull, req.userText)
             val turns = if (members != null) {
                 val all = members.map { it.toPrompt() }
                 if (req.continueMode) PromptEngine.buildGroupContinuePrompt(all, parent, trimmed, config)
                 else PromptEngine.buildGroupPrompt(all, parent, req.userText, trimmed, config)
             } else if (qc != null) {
-                PromptEngine.buildQuickCharacterPrompt(qc.toPrompt(), parent, req.userText, full, config, req.continueMode, promptQcs)
+                PromptEngine.buildQuickCharacterPrompt(qc.toPrompt(), parent, req.userText, visibleFull, config, req.continueMode, promptQcs)
             } else if (req.continueMode) {
                 PromptEngine.buildContinuePrompt(parent, trimmed, config, lorebookContext, quickCharacters = promptQcs, memory = memoryContext)
             } else {

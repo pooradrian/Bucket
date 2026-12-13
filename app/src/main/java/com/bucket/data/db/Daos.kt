@@ -207,12 +207,23 @@ interface ChatDao {
     @Query("UPDATE chat_messages SET speaker_name = :speakerName, variants = :variants WHERE id = :id")
     suspend fun stampSpeaker(id: String, speakerName: String, variants: String)
 
+    @Query("SELECT seq FROM chat_messages WHERE id = :id")
+    suspend fun seqOfMessage(id: String): Long?
+
+    @Query("SELECT MAX(seq) FROM chat_messages WHERE session_id = :sessionId")
+    suspend fun maxSeq(sessionId: String): Long?
+
+    @Query("UPDATE chat_messages SET seq = seq + 1 WHERE session_id = :sessionId AND seq > :afterSeq")
+    suspend fun shiftSeqAfter(sessionId: String, afterSeq: Long)
+
     @Query(
         """INSERT INTO chat_messages (id, session_id, role, content, timestamp, seq, variants, request_info, thinking_ms, character_id, speaker_name, attachments)
-           VALUES (:id, :sessionId, :role, :content, :timestamp,
-             (SELECT COALESCE(MIN(seq), 1) - 1 FROM chat_messages WHERE session_id = :sessionId), '', '', 0, '', '', '')""",
+           VALUES (:id, :sessionId, :role, :content, :timestamp, :seq, '', '', 0, '', '', '')""",
     )
-    suspend fun prependMessage(id: String, sessionId: String, role: String, content: String, timestamp: Long)
+    suspend fun insertMessageAt(id: String, sessionId: String, role: String, content: String, timestamp: Long, seq: Long)
+
+    @Query("UPDATE chat_messages SET content = :content WHERE id = :id")
+    suspend fun updateMessageContent(id: String, content: String)
 
     @Query("SELECT entry_index, text FROM lorebook_entries WHERE lorebook_id IN (:ids) ORDER BY lorebook_id, entry_index")
     suspend fun lorebookEntries(ids: List<String>): List<LorebookEntryRow>

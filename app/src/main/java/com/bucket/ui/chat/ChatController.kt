@@ -12,8 +12,12 @@ import com.bucket.data.chat.ChatGroup
 import com.bucket.data.chat.ChatMessage
 import com.bucket.data.chat.ChatRepository.Companion.newId
 import com.bucket.data.chat.QuickCharacter
+import com.bucket.data.chat.SUMMARY_PREFIX
 import com.bucket.data.chat.SessionSummary
 import com.bucket.data.chat.VariantDeck
+import com.bucket.data.chat.isSummaryMessage
+import com.bucket.data.chat.promptVisibleMessages
+import com.bucket.data.chat.summaryText
 import com.bucket.data.transfer.Attachment
 import com.bucket.prompt.PromptEngine
 import kotlinx.coroutines.CoroutineScope
@@ -167,7 +171,7 @@ class ChatController(val container: AppContainer, val target: ChatTarget) {
         get() = if (sessionId == null) listOfNotNull(draftGreeting) else messages
 
     val contextUsage: Double
-        get() = cutoff?.let { (mode, amount) -> PromptEngine.historyUsageRatio(PromptEngine.prepareHistory(displayed.map { it.toPrompt() }, stripThinking), mode, amount) } ?: 0.0
+        get() = cutoff?.let { (mode, amount) -> PromptEngine.historyUsageRatio(PromptEngine.prepareHistory(displayed.promptVisibleMessages().map { it.toPrompt() }, stripThinking), mode, amount) } ?: 0.0
 
     fun isBusy(): Boolean = sendingLocal || sessionId?.let(engine::isRunning) == true
 
@@ -288,7 +292,7 @@ class ChatController(val container: AppContainer, val target: ChatTarget) {
         val sid = sessionId ?: return
         launchRequest {
             val all = chats.messages(sid)
-            val last = all.lastOrNull()?.takeIf { it.role == "assistant" && !it.decryptFailed } ?: return@launchRequest
+            val last = all.lastOrNull()?.takeIf { it.role == "assistant" && !it.isSummaryMessage && !it.decryptFailed } ?: return@launchRequest
             val base = all.dropLast(1)
             val continueMode = base.lastOrNull()?.role == "assistant"
             val userText = if (continueMode) "" else base.lastOrNull { it.role == "user" }?.content ?: return@launchRequest
@@ -425,14 +429,21 @@ class ChatController(val container: AppContainer, val target: ChatTarget) {
     fun startEdit(m: ChatMessage, stripThinking: Boolean = false) {
         selectedMessageId = null
         editingMessageId = m.id
-        editingText = if (stripThinking) com.bucket.chat.visibleReplyText(m.content, showThinking = false) else m.content
+        editingText = when {
+            m.isSummaryMessage -> m.summaryText()
+            stripThinking -> com.bucket.chat.visibleReplyText(m.content, showThinking = false)
+            else -> m.content
+        }
     }
 
     fun saveEdit() {
         val id = editingMessageId ?: return
         val text = editingText.trim()
         if (text.isEmpty()) return
-        mutate(id) { VariantDeck.editLive(it, text, System.currentTimeMillis()) }
+        mutate(id) { m ->
+            val content = if (m.isSummaryMessage) "$SUMMARY_PREFIX $text" else text
+            VariantDeck.editLive(m, content, System.currentTimeMillis())
+        }
         editingMessageId = null
         editingText = ""
     }

@@ -6,6 +6,7 @@ import com.bucket.chat.EndpointConfig
 import com.bucket.chat.LocalNetwork
 import com.bucket.data.chat.ChatMessage
 import com.bucket.data.chat.ChatRepository.Companion.newId
+import com.bucket.data.chat.promptVisibleMessages
 import com.bucket.data.crash.CrashManager
 import com.bucket.data.db.ChatMessageEntity
 import com.bucket.data.db.ChatSessionEntity
@@ -262,7 +263,7 @@ object DebuggerEngine {
         io.log(DebuggerLogType.Info, "Sending to LLM...")
         val config = container.prompts.load()
         val sid = container.chats.latestSessionId(c.id)
-        val history = if (sid != null) container.chats.observeMessages(sid).first().map { it.toPrompt() } else emptyList()
+        val history = if (sid != null) container.chats.observeMessages(sid).first().promptVisibleMessages().map { it.toPrompt() } else emptyList()
         val t0 = System.nanoTime()
         val turns = PromptEngine.buildPrompt(c.toPrompt(), message, history, config)
         val buildMs = (System.nanoTime() - t0) / 1_000_000.0
