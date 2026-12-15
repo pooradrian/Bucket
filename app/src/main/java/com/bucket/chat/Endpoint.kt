@@ -47,6 +47,8 @@ data class RawRequest(val url: String, val body: JsonObject, val wireBody: JsonO
 
 data class AiResult(val content: String, val request: RawRequest, val ttfbMs: Long, val totalMs: Long)
 
+data class CatReply(val words: List<String>, val delayMs: Long? = null, val error: String? = null)
+
 class EndpointException(message: String) : Exception(message)
 
 class NetworkException(message: String) : IOException(message)
@@ -130,7 +132,9 @@ class Endpoint(
     suspend fun stream(request: RawRequest, apiKey: String, userText: String, onToken: (String) -> Unit): AiResult {
         val t0 = System.nanoTime()
         if (ProviderUrls.isCatApi(request.url)) {
-            val content = streamCatSounds(catWords(userText), onToken)
+            val reply = catReply(userText)
+            reply.error?.let { throw EndpointException(it) }
+            val content = streamCatSounds(reply.words, reply.delayMs, onToken)
             val total = (System.nanoTime() - t0) / 1_000_000
             return AiResult(content, request, 30, total)
         }
@@ -182,7 +186,11 @@ class Endpoint(
 
     /** Non-streaming `getAIResponse(streaming = false)`; reasoning arrives wrapped as a `<think>` block. */
     suspend fun complete(request: RawRequest, apiKey: String, userText: String, timeoutMs: Long = 120_000L): String {
-        if (ProviderUrls.isCatApi(request.url)) return catWords(userText).joinToString(" ")
+        if (ProviderUrls.isCatApi(request.url)) {
+            val reply = catReply(userText)
+            reply.error?.let { throw EndpointException(it) }
+            return reply.words.joinToString(" ")
+        }
         val (code, text) = try {
             postJson(request, apiKey, timeoutMs)
         } catch (e: NetworkException) {
@@ -264,6 +272,7 @@ class Endpoint(
         private const val THINK_OPEN = "\u003cthink\u003e"
         private const val THINK_CLOSE = "\u003c/think\u003e"
         private val CAT_SOUNDS = listOf("meow", "merp", "nya", "purr")
+        private const val MAX_CAT_SOUNDS = 10_000
 
         /** JS `Number(s)`: blank → 0, NaN → null. */
         fun jsNumber(s: String): Double? {
@@ -295,26 +304,39 @@ class Endpoint(
         }.toString()
 
         fun parseThinkCommand(content: String): Pair<Int, Int>? {
-            val m = Regex("""think\s+(\d+)(?:\s+(\d+))?""", RegexOption.IGNORE_CASE).find(content) ?: return null
-            return m.groupValues[1].toInt() to (m.groupValues[2].takeIf { it.isNotEmpty() }?.toInt() ?: 3)
+            val m = Regex("""\bthink\b(?:\s+(\d+)(?:\s+(\d+))?)?""", RegexOption.IGNORE_CASE).find(content) ?: return null
+            val think = m.groupValues[1].takeIf { it.isNotEmpty() }?.toIntOrNull() ?: 3
+            val answer = m.groupValues[2].takeIf { it.isNotEmpty() }?.toIntOrNull() ?: 3
+            return think to answer
         }
 
-        fun catWords(lastUserText: String, random: Random = Random): List<String> {
-            fun sounds(n: Int) = List(n) { CAT_SOUNDS[random.nextInt(CAT_SOUNDS.size)] }
-            parseThinkCommand(lastUserText)?.let { (think, answer) ->
-                return listOf("<think>") + sounds(think) + "</think>" + sounds(answer)
+        fun catReply(lastUserText: String, random: Random = Random): CatReply {
+            fun sounds(n: Int) = List(n.coerceIn(0, MAX_CAT_SOUNDS)) { CAT_SOUNDS[random.nextInt(CAT_SOUNDS.size)] }
+            val delayMs = Regex("""\bdelay\s+(\d+)""", RegexOption.IGNORE_CASE).find(lastUserText)?.groupValues?.get(1)
+                ?.toLongOrNull()?.coerceIn(0L, 60_000L)
+            if (Regex("""\berror\b""", RegexOption.IGNORE_CASE).containsMatchIn(lastUserText)) {
+                return CatReply(emptyList(), delayMs, "cat's api error: the cat knocked it off the table")
             }
-            val n = Regex("""\d+""").find(lastUserText)?.value?.toIntOrNull()?.takeIf { it > 0 } ?: 3
-            return sounds(n)
+            if (Regex("""\bempty\b""", RegexOption.IGNORE_CASE).containsMatchIn(lastUserText)) {
+                return CatReply(emptyList(), delayMs)
+            }
+            parseThinkCommand(lastUserText)?.let { (think, answer) ->
+                return CatReply(listOf(THINK_OPEN) + sounds(think) + THINK_CLOSE + sounds(answer), delayMs)
+            }
+            val cleaned = lastUserText.replace(Regex("""\bdelay\s+\d+""", RegexOption.IGNORE_CASE), "")
+            val n = Regex("""\d+""").find(cleaned)?.value?.toIntOrNull()?.takeIf { it > 0 } ?: 3
+            return CatReply(sounds(n), delayMs)
         }
 
-        private suspend fun streamCatSounds(words: List<String>, onToken: (String) -> Unit): String {
+        fun catWords(lastUserText: String, random: Random = Random): List<String> = catReply(lastUserText, random).words
+
+        private suspend fun streamCatSounds(words: List<String>, fixedDelayMs: Long?, onToken: (String) -> Unit): String {
             val sb = StringBuilder()
             words.forEachIndexed { i, w ->
                 val token = w + if (i < words.size - 1) " " else ""
                 sb.append(token)
                 onToken(token)
-                delay(30L + Random.nextLong(50))
+                delay(fixedDelayMs ?: (30L + Random.nextLong(50)))
             }
             return sb.toString()
         }

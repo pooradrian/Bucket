@@ -127,6 +127,33 @@ class EndpointTest {
         assertEquals(1 + 2 + 1 + 4, w.size)
         assertEquals("</think>", w[3])
         assertEquals(2 to 3, Endpoint.parseThinkCommand("THINK 2"))
+        assertEquals(3 to 3, Endpoint.parseThinkCommand("think"))
+        assertEquals(null, Endpoint.parseThinkCommand("thinking"))
+    }
+
+    @Test fun catApiOptions() = runBlocking {
+        val delayed = Endpoint.catReply("delay 100", Random(1))
+        assertEquals(3, delayed.words.size)
+        assertEquals(100L, delayed.delayMs)
+        val two = Endpoint.catReply("give me 2 delay 500", Random(1))
+        assertEquals(2, two.words.size)
+        assertEquals(500L, two.delayMs)
+        val withThinking = Endpoint.catReply("think delay 50", Random(1))
+        assertEquals("<think>", withThinking.words.first())
+        assertEquals("</think>", withThinking.words[4])
+        assertEquals(50L, withThinking.delayMs)
+        val error = Endpoint.catReply("error")
+        assertTrue(error.words.isEmpty())
+        assertTrue(error.error != null)
+        val empty = Endpoint.catReply("empty", Random(1))
+        assertTrue(empty.words.isEmpty())
+        assertTrue(empty.error == null)
+        val req = e.buildRequest(turns, EndpointConfig("cat's api"))
+        assertEquals("", e.stream(req, "", "empty") {}.content)
+        val ex = assertThrows(EndpointException::class.java) { runBlocking { e.stream(req, "", "error") {} } }
+        assertTrue(ex.message!!.startsWith("cat's api error:"))
+        val exComplete = assertThrows(EndpointException::class.java) { runBlocking { e.complete(req, "", "error") } }
+        assertTrue(exComplete.message!!.startsWith("cat's api error:"))
     }
 
     @Test fun streamsOverHttpAndReportsHttpErrors() = runBlocking {
