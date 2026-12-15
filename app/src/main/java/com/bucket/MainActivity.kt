@@ -1,12 +1,14 @@
 package com.bucket
 
 import android.os.Bundle
+import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -15,11 +17,15 @@ import com.bucket.data.crash.CrashManager
 import com.bucket.data.crash.CrashReport
 import com.bucket.data.settings.AppSettings
 import com.bucket.ui.App
+import com.bucket.ui.SplashScreen
 import com.bucket.ui.StartupScreen
 import com.bucket.ui.crash.CrashBackupCleanupDialog
 import com.bucket.ui.crash.CrashPromptDialog
 import com.bucket.ui.theme.BucketTheme
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
+
+private const val SPLASH_MIN_MS = 1500L
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -29,14 +35,37 @@ class MainActivity : ComponentActivity() {
         setContent {
             var startup by remember { mutableStateOf<Startup>(Startup.Loading) }
             var crashReport by remember { mutableStateOf<CrashReport?>(null) }
+            val splashStart = remember { SystemClock.elapsedRealtime() }
+            var splashDone by remember { mutableStateOf(false) }
+            var startupStep by remember { mutableIntStateOf(0) }
+            var startupLabel by remember { mutableStateOf<String?>(null) }
             LaunchedEffect(Unit) {
-                val res = app.start()
+                val res = app.start { step, label ->
+                    startupStep = step
+                    startupLabel = label
+                }
                 startup = res
                 crashReport = when (res) {
                     is Startup.Ready -> res.pendingCrash
                     is Startup.Failed -> res.pendingCrash
                     Startup.Loading -> null
                 }
+            }
+            LaunchedEffect(startup) {
+                if (startup !is Startup.Loading) {
+                    val remaining = SPLASH_MIN_MS - (SystemClock.elapsedRealtime() - splashStart)
+                    if (remaining > 0) delay(remaining)
+                    splashDone = true
+                }
+            }
+            val splashProgress = if (startup is Startup.Loading) {
+                startupStep / STARTUP_STEPS.toFloat()
+            } else {
+                1f
+            }
+            val splashLabel = when (startup) {
+                is Startup.Ready -> "Done!"
+                else -> startupLabel ?: "Starting up"
             }
             val ready = startup as? Startup.Ready
             val settings by remember(ready) { ready?.container?.settings ?: flowOf(AppSettings.DEFAULT) }
@@ -53,17 +82,21 @@ class MainActivity : ComponentActivity() {
                 enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
             }
             BucketTheme(settings) {
-                when (val s = startup) {
-                    is Startup.Ready -> App(s.container)
-                    else -> StartupScreen(s)
-                }
-                CrashPromptDialog(crashReport, ready?.container) {
-                    crashReport = null
-                    CrashManager.clearPendingCrash(applicationContext.filesDir)
-                }
-                if (ready != null) {
-                    CrashBackupCleanupDialog(cleanupCount, ready.container.crashBackups) {
-                        ready.container.dismissCrashCleanup()
+                if (!splashDone) {
+                    SplashScreen(splashProgress, splashLabel)
+                } else {
+                    when (val s = startup) {
+                        is Startup.Ready -> App(s.container)
+                        else -> StartupScreen(s)
+                    }
+                    CrashPromptDialog(crashReport, ready?.container) {
+                        crashReport = null
+                        CrashManager.clearPendingCrash(applicationContext.filesDir)
+                    }
+                    if (ready != null) {
+                        CrashBackupCleanupDialog(cleanupCount, ready.container.crashBackups) {
+                            ready.container.dismissCrashCleanup()
+                        }
                     }
                 }
             }

@@ -137,6 +137,8 @@ sealed interface Startup {
     data class Failed(val message: String, val pendingCrash: CrashReport? = null) : Startup
 }
 
+const val STARTUP_STEPS = 4
+
 class BucketApp : Application() {
     private val lock = Mutex()
     @Volatile private var container: AppContainer? = null
@@ -150,18 +152,23 @@ class BucketApp : Application() {
         UsbDebugBridge.install(this)
     }
 
-    suspend fun start(): Startup = lock.withLock {
+    suspend fun start(onStep: (Int, String) -> Unit = { _, _ -> }): Startup = lock.withLock {
         container?.let { return Startup.Ready(it) }
         withContext(Dispatchers.IO) {
+            onStep(1, "Checking previous session")
             val version = CrashManager.appVersion(this@BucketApp)
             val pendingCrash = CrashManager.readPendingCrash(filesDir, version)
             try {
+                onStep(2, "Opening database")
+                db.openHelper.writableDatabase
+                onStep(3, "Loading your data")
                 val keyStore = DbKeyStore(this@BucketApp)
                 val outcome = LegacyMigrator(this@BucketApp, db, keyStore).run()
                 if (outcome is MigrationOutcome.Failed) {
                     val report = pendingCrash ?: CrashManager.reportRoadblock(filesDir, IllegalStateException(outcome.message), "Migration", version)
                     return@withContext Startup.Failed(outcome.message, report)
                 }
+                onStep(4, "Starting app")
                 val c = AppContainer(this@BucketApp, db, FieldCrypto(keyStore.load()), outcome)
                 container = c
                 if (pendingCrash?.kind == "crash") {
