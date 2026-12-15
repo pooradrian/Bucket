@@ -189,7 +189,7 @@ fun ChatScreen(
         }
     }
     LaunchedEffect(rows.size, run?.content) {
-        if (following) listState.scrollToItem(0)
+        if (following && !listState.isScrollInProgress) listState.scrollToItem(0)
     }
     LaunchedEffect(listState) {
         listState.interactionSource.interactions.collect {
