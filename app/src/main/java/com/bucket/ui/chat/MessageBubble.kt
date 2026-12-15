@@ -514,6 +514,7 @@ internal fun WarningBubble(lines: List<String>, maxWidth: Dp, onDismiss: () -> U
             Modifier
                 .widthIn(max = maxWidth)
                 .clip(shape)
+                .background(c.bgSecondary)
                 .background(Color(0x1FD97706))
                 .border(1.dp, warn, shape)
                 .padding(horizontal = 14.dp, vertical = 10.dp),
@@ -550,12 +551,13 @@ internal fun ErrorBubble(text: String, maxWidth: Dp, onRetry: () -> Unit, onDeta
             Modifier
                 .widthIn(max = maxWidth)
                 .clip(shape)
+                .background(c.bgSecondary)
                 .background(Color(0x1FCC3333))
                 .border(1.dp, c.danger, shape)
                 .padding(horizontal = 14.dp, vertical = 10.dp),
         ) {
             Text(text, color = c.danger, fontSize = d.fontBody, lineHeight = d.bodyLineHeight)
-            Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val buttons = buildList {
                     add("Retry" to onRetry)
                     if (onDetails != null) add("Details" to onDetails)
@@ -567,8 +569,8 @@ internal fun ErrorBubble(text: String, maxWidth: Dp, onRetry: () -> Unit, onDeta
                             .clip(RoundedCornerShape(d.inputRadius))
                             .border(1.dp, c.danger, RoundedCornerShape(d.inputRadius))
                             .pressable(action)
-                            .padding(horizontal = 12.dp, vertical = 5.dp),
-                    ) { Text(label, color = c.danger, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                    ) { Text(label, color = c.danger, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false) }
                 }
             }
         }

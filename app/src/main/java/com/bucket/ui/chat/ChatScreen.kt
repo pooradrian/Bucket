@@ -87,6 +87,10 @@ private sealed interface Row {
         override val key get() = "__typing__"
     }
 
+    data class Error(val text: String) : Row {
+        override val key get() = "__error__"
+    }
+
 }
 
 @Composable
@@ -147,6 +151,7 @@ fun ChatScreen(
     }
 
     val rows: List<Row> = buildList {
+        error?.let { add(Row.Error(it)) }
         val replaceId = run?.replaceMessageId
         if (run != null && replaceId == null) add(if (run.content.isEmpty()) Row.Typing else Row.Live(run))
         messages.asReversed().forEach { add(Row.Message(it, run?.takeIf { _ -> it.id == replaceId })) }
@@ -335,6 +340,13 @@ fun ChatScreen(
                                     )
                                 }
                                 Row.Typing -> TypingBubble(run)
+                                is Row.Error -> ErrorBubble(
+                                    text = row.text,
+                                    maxWidth = bubbleMax,
+                                    onRetry = { guard(controller::retry) },
+                                    onDetails = controller.lastErrorRequest?.let { json -> { errorDetailsJson = json } },
+                                    onDismiss = controller::dismissError,
+                                )
                             }
                         }
                     }
@@ -345,15 +357,6 @@ fun ChatScreen(
                 ) {
                     if (warnings.isNotEmpty()) {
                         WarningBubble(lines = warnings, maxWidth = bubbleMax, onDismiss = controller::dismissWarnings)
-                    }
-                    error?.let {
-                        ErrorBubble(
-                            text = it,
-                            maxWidth = bubbleMax,
-                            onRetry = { guard(controller::retry) },
-                            onDetails = controller.lastErrorRequest?.let { json -> { errorDetailsJson = json } },
-                            onDismiss = controller::dismissError,
-                        )
                     }
                     if (summarizing) SummarizingBubble()
                 }
