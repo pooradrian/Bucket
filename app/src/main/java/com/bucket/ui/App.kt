@@ -71,7 +71,7 @@ private sealed interface OpenChat {
 }
 
 private sealed interface GroupSheet {
-    data class Edit(val group: EditableGroup) : GroupSheet
+    data class Edit(val group: EditableGroup, val creating: Boolean = false) : GroupSheet
     data class Convert(val characterId: String, val name: String, val sessionId: String) : GroupSheet
 }
 
@@ -199,7 +199,6 @@ fun App(container: AppContainer) {
                 home = home,
                 onClose = { route = Route.Home },
                 onSaved = { route = Route.Home },
-                onGroupMade = { route = Route.Home },
             )
             return
         }
@@ -296,7 +295,8 @@ fun App(container: AppContainer) {
                 hasChat = hasChat,
                 isChat = isChat,
                 onSettings = { route = Route.Settings },
-                onNew = { editorCharacterId = null; route = Route.Editor },
+                onNewCharacter = { editorCharacterId = null; route = Route.Editor },
+                onNewGroup = { groupSheet = GroupSheet.Edit(EditableGroup(newId(), "", "", emptyList()), creating = true) },
                 onMenu = { chatTab = false },
                 onChat = { chatTab = true },
                 onCloseChat = { openChat = null; chatTab = false },
@@ -352,6 +352,8 @@ fun App(container: AppContainer) {
             is GroupSheet.Edit -> GroupEditorSheet(
                 characters = home?.characters.orEmpty(),
                 group = gs.group,
+                title = if (gs.creating) "Create Group Chat" else "Edit Group Chat",
+                saveLabel = if (gs.creating) "Create Group" else "Save Group",
                 onClose = { groupSheet = null },
                 onSave = { g ->
                     groupSheet = null

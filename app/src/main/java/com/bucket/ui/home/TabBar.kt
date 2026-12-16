@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,12 +28,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
 import com.bucket.ui.theme.Bucket
 
 @Composable
@@ -40,7 +48,8 @@ fun TabBar(
     hasChat: Boolean,
     isChat: Boolean,
     onSettings: () -> Unit,
-    onNew: () -> Unit,
+    onNewCharacter: () -> Unit,
+    onNewGroup: () -> Unit,
     onMenu: () -> Unit,
     onChat: () -> Unit,
     onCloseChat: () -> Unit,
@@ -52,6 +61,7 @@ fun TabBar(
     var chatW by remember { mutableStateOf(0.dp) }
     var menuW by remember { mutableStateOf(0.dp) }
     var lastChatTap by remember { mutableLongStateOf(0L) }
+    var addOpen by remember { mutableStateOf(false) }
 
     val pillAlpha by animateFloatAsState(if (hasChat) 1f else 0f, tween(if (hasChat) 250 else 300), label = "pill")
     val indicatorW by animateDpAsState(if (!hasChat) 0.dp else if (isChat) chatW else menuW, tween(300), label = "w")
@@ -62,7 +72,7 @@ fun TabBar(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SideButton("☰", d.sideBtnSize, onSettings)
+        SideButton("☰", d.sideBtnSize, onClick = onSettings)
         if (hasChat) {
             val pillShape = RoundedCornerShape(d.pillRadius)
             Box(
@@ -92,8 +102,45 @@ fun TabBar(
                 }
             }
         }
-        SideButton("+", d.sideBtnSize, onNew)
+        Box {
+            val plusRotation by animateFloatAsState(if (addOpen) -45f else 0f, tween(200), label = "plus")
+            SideButton("+", d.sideBtnSize, rotation = plusRotation) { addOpen = true }
+            if (addOpen) {
+                val gap = with(density) { 8.dp.roundToPx() }
+                Popup(remember(gap) { AboveAnchor(gap) }, onDismissRequest = { addOpen = false }) {
+                    val shape = RoundedCornerShape(d.cardRadius)
+                    Column(
+                        Modifier
+                            .clip(shape)
+                            .background(c.bgPrimary)
+                            .border(1.dp, c.borderPrimary, shape)
+                            .padding(vertical = 4.dp),
+                    ) {
+                        BubbleItem("New Character") { addOpen = false; onNewCharacter() }
+                        BubbleItem("New Group") { addOpen = false; onNewGroup() }
+                    }
+                }
+            }
+        }
     }
+}
+
+private class AboveAnchor(private val gap: Int) : PopupPositionProvider {
+    override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
+        val x = (anchorBounds.right - popupContentSize.width).coerceIn(0, (windowSize.width - popupContentSize.width).coerceAtLeast(0))
+        val y = (anchorBounds.top - popupContentSize.height - gap).coerceAtLeast(0)
+        return IntOffset(x, y)
+    }
+}
+
+@Composable
+private fun BubbleItem(label: String, onClick: () -> Unit) {
+    Text(
+        label,
+        color = Bucket.colors.textPrimary,
+        fontSize = Bucket.dimens.fontBody,
+        modifier = Modifier.pressable(onClick).padding(horizontal = 18.dp, vertical = 12.dp),
+    )
 }
 
 @Composable
@@ -116,7 +163,7 @@ private fun TabButton(label: String, active: Boolean, onSize: (Int) -> Unit, onC
 }
 
 @Composable
-private fun SideButton(glyph: String, size: Dp, onClick: () -> Unit) {
+private fun SideButton(glyph: String, size: Dp, rotation: Float = 0f, onClick: () -> Unit) {
     val c = Bucket.colors
     Box(
         Modifier
@@ -127,6 +174,6 @@ private fun SideButton(glyph: String, size: Dp, onClick: () -> Unit) {
             .pressable(onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Text(glyph, color = c.textPrimary, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+        Text(glyph, color = c.textPrimary, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.graphicsLayer { rotationZ = rotation })
     }
 }

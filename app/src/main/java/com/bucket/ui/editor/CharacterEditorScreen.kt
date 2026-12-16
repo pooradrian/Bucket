@@ -61,9 +61,9 @@ import com.bucket.ui.theme.Bucket
 import java.text.NumberFormat
 import kotlinx.coroutines.launch
 
-private enum class Picker { Lorebooks, Persona, Folder, MakeGroup }
+private enum class Picker { Lorebooks, Persona, Folder }
 
-/** 1.x CharacterEditor. [characterId] null creates a character. [onGroupMade]: like 1.x, leaves without saving the character. */
+/** 1.x CharacterEditor. [characterId] null creates a character. */
 @Composable
 fun CharacterEditorScreen(
     container: AppContainer,
@@ -71,7 +71,6 @@ fun CharacterEditorScreen(
     home: HomeData?,
     onClose: () -> Unit,
     onSaved: () -> Unit,
-    onGroupMade: () -> Unit,
 ) {
     val c = Bucket.colors
     val d = Bucket.dimens
@@ -106,7 +105,6 @@ fun CharacterEditorScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("Cancel", color = c.accent, fontSize = 16.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(end = 12.dp).pressable(onClose))
-                Text("Make Group", color = c.accent, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(end = 12.dp).pressable { picker = Picker.MakeGroup })
                 Text(
                     if (characterId != null) "Edit Character" else "New Character",
                     color = c.textPrimary,
@@ -266,20 +264,6 @@ fun CharacterEditorScreen(
                         picker = null
                     },
                     onClose = { picker = null },
-                )
-                Picker.MakeGroup -> GroupEditorSheet(
-                    characters = home?.characters.orEmpty(),
-                    group = null,
-                    title = "Create Group Chat",
-                    saveLabel = "Create Group",
-                    onClose = { picker = null },
-                    onSave = { g ->
-                        scope.launch {
-                            container.library.saveGroup(g)
-                            picker = null
-                            onGroupMade()
-                        }
-                    },
                 )
                 null -> Unit
             }
