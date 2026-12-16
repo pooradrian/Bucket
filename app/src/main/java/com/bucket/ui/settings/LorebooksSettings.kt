@@ -71,6 +71,7 @@ internal fun LorebooksSettings(
     container: AppContainer,
     config: PromptConfig,
     onChange: (PromptConfig) -> Unit,
+    onOpenEditor: (LorebookSummary?) -> Unit,
 ) {
     if (section == LorebooksSection.Rag) {
         val local = config.ragSource == "local"
@@ -105,8 +106,6 @@ internal fun LorebooksSettings(
     val scope = rememberCoroutineScope()
     val lorebooks by remember { container.library.observeLorebooks() }.collectAsStateWithLifecycle(emptyList())
     var loading by remember { mutableStateOf(false) }
-    var editingBook by remember { mutableStateOf<LorebookSummary?>(null) }
-    var editorOpen by remember { mutableStateOf(false) }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
@@ -127,7 +126,7 @@ internal fun LorebooksSettings(
         }
     }
 
-    BucketCard(Modifier.pressable { editingBook = null; editorOpen = true }) {
+    BucketCard(Modifier.pressable { onOpenEditor(null) }) {
         CardTitle("New Lorebook")
         CardSubtitle("Create and edit entries in the app")
     }
@@ -137,7 +136,7 @@ internal fun LorebooksSettings(
     }
 
     lorebooks.forEach { lb ->
-        BucketCard(Modifier.pressable { editingBook = lb; editorOpen = true }) {
+        BucketCard(Modifier.pressable { onOpenEditor(lb) }) {
             CardTitle(lb.fileName)
             CardSubtitle("${lb.entryCount} entries · tap to edit")
             CardActionRow {
@@ -151,18 +150,10 @@ internal fun LorebooksSettings(
     if (lorebooks.isEmpty()) {
         MutedNote("No lorebooks yet. Create one or import a .txt file.")
     }
-
-    if (editorOpen) {
-        LorebookEditorSheet(
-            container = container,
-            lorebook = editingBook,
-            onClose = { editorOpen = false },
-        )
-    }
 }
 
 @Composable
-private fun LorebookEditorSheet(
+internal fun LorebookEditorSheet(
     container: AppContainer,
     lorebook: LorebookSummary?,
     onClose: () -> Unit,

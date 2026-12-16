@@ -2,6 +2,7 @@ package com.bucket.ui.settings
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bucket.AppContainer
+import com.bucket.data.library.LorebookSummary
 import com.bucket.data.settings.AppSettings
 import com.bucket.data.settings.withPreset
 import com.bucket.prompt.PromptConfig
@@ -120,6 +122,13 @@ fun SettingsScreen(
     val numericDrafts = remember { mutableStateMapOf<String, String>() }
     var numericJob by remember { mutableStateOf<Job?>(null) }
 
+    var lorebookEditorOpen by remember { mutableStateOf(false) }
+    var editingLorebook by remember { mutableStateOf<LorebookSummary?>(null) }
+    val openLorebookEditor: (LorebookSummary?) -> Unit = { book ->
+        editingLorebook = book
+        lorebookEditorOpen = true
+    }
+
     LaunchedEffect(Unit) {
         promptConfig = container.prompts.load()
         promptLoaded = true
@@ -191,60 +200,65 @@ fun SettingsScreen(
     }
     BackHandler(onBack = ::goBack)
 
-    Column(Modifier.fillMaxSize().background(c.bgPrimary).safeDrawingPadding().imePadding()) {
-        SettingsTopBar(current.title, onBack = ::goBack)
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp)) {
-            val subMenu = SUB_MENUS[current]
-            if (current == SettingsPage.Main) {
-                MAIN_ENTRIES.forEach { entry ->
-                    BucketCard(onClick = { stack = stack + entry.page }) {
-                        CardTitle(entry.title)
-                        CardSubtitle(entry.description)
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().background(c.bgPrimary).safeDrawingPadding().imePadding()) {
+            SettingsTopBar(current.title, onBack = ::goBack)
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp)) {
+                val subMenu = SUB_MENUS[current]
+                if (current == SettingsPage.Main) {
+                    MAIN_ENTRIES.forEach { entry ->
+                        BucketCard(onClick = { stack = stack + entry.page }) {
+                            CardTitle(entry.title)
+                            CardSubtitle(entry.description)
+                        }
+                    }
+                    BucketCard(onClick = onTransfer) {
+                        CardTitle("Import / Export")
+                        CardSubtitle("Backup and transfer characters")
+                    }
+                    BucketCard(onClick = { stack = stack + SettingsPage.Notifications }) {
+                        CardTitle("Notifications")
+                        CardSubtitle("Chat completion alerts")
+                    }
+                    BucketCard(onClick = { stack = stack + SettingsPage.Developer }) {
+                        CardTitle("Developer")
+                        CardSubtitle("Activity logging and debugger")
+                    }
+                } else if (subMenu != null) {
+                    subMenu.forEach { entry ->
+                        BucketCard(onClick = { stack = stack + entry.page }) {
+                            CardTitle(entry.title)
+                            CardSubtitle(entry.description)
+                        }
+                    }
+                } else {
+                    when (current) {
+                        SettingsPage.CustomizationTheme -> CustomizationSettings(CustomizationSection.Theme, settings, numericDrafts, ::onDraftNumeric, ::applySettings)
+                        SettingsPage.CustomizationColors -> CustomizationSettings(CustomizationSection.Colors, settings, numericDrafts, ::onDraftNumeric, ::applySettings)
+                        SettingsPage.CustomizationSizes -> CustomizationSettings(CustomizationSection.Sizes, settings, numericDrafts, ::onDraftNumeric, ::applySettings)
+                        SettingsPage.CustomizationFonts -> CustomizationSettings(CustomizationSection.Fonts, settings, numericDrafts, ::onDraftNumeric, ::applySettings)
+                        SettingsPage.CustomizationDisplay -> CustomizationSettings(CustomizationSection.Display, settings, numericDrafts, ::onDraftNumeric, ::applySettings)
+                        SettingsPage.PromptPresets -> PromptSettings(PromptSection.Presets, promptConfig, ::updatePrompt)
+                        SettingsPage.PromptSystem -> PromptSettings(PromptSection.System, promptConfig, ::updatePrompt)
+                        SettingsPage.PromptPlaceholders -> PromptSettings(PromptSection.Placeholders, promptConfig, ::updatePrompt)
+                        SettingsPage.PromptHistory -> PromptSettings(PromptSection.History, promptConfig, ::updatePrompt)
+                        SettingsPage.PromptDisplacement -> PromptSettings(PromptSection.Displacement, promptConfig, ::updatePrompt)
+                        SettingsPage.PromptRegex -> RegexSettings(container)
+                        SettingsPage.Personas -> PersonasSettings(promptConfig, promptLoaded, ::updatePrompt)
+                        SettingsPage.LorebooksList -> LorebooksSettings(LorebooksSection.List, container, promptConfig, ::updatePrompt, openLorebookEditor)
+                        SettingsPage.LorebooksRag -> LorebooksSettings(LorebooksSection.Rag, container, promptConfig, ::updatePrompt, openLorebookEditor)
+                        SettingsPage.ProvidersList -> ProvidersSettings(ProvidersSection.Providers, container, promptConfig, ::updatePrompt, onLocalUrlSaved)
+                        SettingsPage.ProvidersModel -> ProvidersSettings(ProvidersSection.Model, container, promptConfig, ::updatePrompt, onLocalUrlSaved)
+                        SettingsPage.Notifications -> NotificationsSettings(container, settings, ::applySettings)
+                        SettingsPage.Developer -> DeveloperSettings(container, settings, ::applySettings, onLegacyProbe, onOpenDebugger)
+                        else -> Unit
                     }
                 }
-                BucketCard(onClick = onTransfer) {
-                    CardTitle("Import / Export")
-                    CardSubtitle("Backup and transfer characters")
-                }
-                BucketCard(onClick = { stack = stack + SettingsPage.Notifications }) {
-                    CardTitle("Notifications")
-                    CardSubtitle("Chat completion alerts")
-                }
-                BucketCard(onClick = { stack = stack + SettingsPage.Developer }) {
-                    CardTitle("Developer")
-                    CardSubtitle("Activity logging and debugger")
-                }
-            } else if (subMenu != null) {
-                subMenu.forEach { entry ->
-                    BucketCard(onClick = { stack = stack + entry.page }) {
-                        CardTitle(entry.title)
-                        CardSubtitle(entry.description)
-                    }
-                }
-            } else {
-                when (current) {
-                    SettingsPage.CustomizationTheme -> CustomizationSettings(CustomizationSection.Theme, settings, numericDrafts, ::onDraftNumeric, ::applySettings)
-                    SettingsPage.CustomizationColors -> CustomizationSettings(CustomizationSection.Colors, settings, numericDrafts, ::onDraftNumeric, ::applySettings)
-                    SettingsPage.CustomizationSizes -> CustomizationSettings(CustomizationSection.Sizes, settings, numericDrafts, ::onDraftNumeric, ::applySettings)
-                    SettingsPage.CustomizationFonts -> CustomizationSettings(CustomizationSection.Fonts, settings, numericDrafts, ::onDraftNumeric, ::applySettings)
-                    SettingsPage.CustomizationDisplay -> CustomizationSettings(CustomizationSection.Display, settings, numericDrafts, ::onDraftNumeric, ::applySettings)
-                    SettingsPage.PromptPresets -> PromptSettings(PromptSection.Presets, promptConfig, ::updatePrompt)
-                    SettingsPage.PromptSystem -> PromptSettings(PromptSection.System, promptConfig, ::updatePrompt)
-                    SettingsPage.PromptPlaceholders -> PromptSettings(PromptSection.Placeholders, promptConfig, ::updatePrompt)
-                    SettingsPage.PromptHistory -> PromptSettings(PromptSection.History, promptConfig, ::updatePrompt)
-                    SettingsPage.PromptDisplacement -> PromptSettings(PromptSection.Displacement, promptConfig, ::updatePrompt)
-                    SettingsPage.PromptRegex -> RegexSettings(container)
-                    SettingsPage.Personas -> PersonasSettings(promptConfig, promptLoaded, ::updatePrompt)
-                    SettingsPage.LorebooksList -> LorebooksSettings(LorebooksSection.List, container, promptConfig, ::updatePrompt)
-                    SettingsPage.LorebooksRag -> LorebooksSettings(LorebooksSection.Rag, container, promptConfig, ::updatePrompt)
-                    SettingsPage.ProvidersList -> ProvidersSettings(ProvidersSection.Providers, container, promptConfig, ::updatePrompt, onLocalUrlSaved)
-                    SettingsPage.ProvidersModel -> ProvidersSettings(ProvidersSection.Model, container, promptConfig, ::updatePrompt, onLocalUrlSaved)
-                    SettingsPage.Notifications -> NotificationsSettings(container, settings, ::applySettings)
-                    SettingsPage.Developer -> DeveloperSettings(container, settings, ::applySettings, onLegacyProbe, onOpenDebugger)
-                    else -> Unit
-                }
+                Spacer(Modifier.size(32.dp))
             }
-            Spacer(Modifier.size(32.dp))
+        }
+        if (lorebookEditorOpen) {
+            LorebookEditorSheet(container = container, lorebook = editingLorebook, onClose = { lorebookEditorOpen = false })
         }
     }
 }
