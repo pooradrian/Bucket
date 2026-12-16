@@ -70,12 +70,14 @@ class PromptConfigStore(private val kv: PromptKv, private val providerKey: suspe
         val provider = find(config.providerId) ?: find(activeId) ?: return config.also {
             it.values["apiUrl"] = JsonPrimitive("")
             it.values["apiKey"] = JsonPrimitive("")
+            it.apiType = "openai"
         }
         val resolvedId = PromptConfig.jsString(provider["id"])
         val key = providerKey(resolvedId)
         config.values["providerId"] = JsonPrimitive(resolvedId)
         config.values["apiUrl"] = provider["url"] ?: JsonNull
         config.values["apiKey"] = JsonPrimitive(key.orEmpty())
+        config.apiType = PromptConfig.jsString(provider["apiType"]).ifEmpty { "openai" }
         return config
     }
 

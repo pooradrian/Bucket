@@ -38,6 +38,7 @@ class PromptConfig(val values: LinkedHashMap<String, JsonElement>) {
     val providerId get() = str("providerId")
     val apiUrl get() = str("apiUrl")
     val apiKey get() = str("apiKey")
+    var apiType: String = "openai"
     val model get() = str("model")
     val temperature get() = str("temperature")
     val topP get() = str("topP")
@@ -78,10 +79,10 @@ class PromptConfig(val values: LinkedHashMap<String, JsonElement>) {
         }
 
     fun with(vararg pairs: Pair<String, String>): PromptConfig =
-        PromptConfig(LinkedHashMap(values).apply { pairs.forEach { (k, v) -> put(k, JsonPrimitive(v)) } })
+        PromptConfig(LinkedHashMap(values).apply { pairs.forEach { (k, v) -> put(k, JsonPrimitive(v)) } }).also { it.apiType = apiType }
 
     fun withElements(vararg pairs: Pair<String, JsonElement>): PromptConfig =
-        PromptConfig(LinkedHashMap(values).apply { pairs.forEach { (k, v) -> put(k, v) } })
+        PromptConfig(LinkedHashMap(values).apply { pairs.forEach { (k, v) -> put(k, v) } }).also { it.apiType = apiType }
 
     fun withPersonas(list: List<Persona>, activeId: String? = activePersonaId, userDesc: String = userDescription): PromptConfig =
         withElements(

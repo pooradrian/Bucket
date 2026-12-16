@@ -1,5 +1,6 @@
 package com.bucket.chat
 
+import com.bucket.data.providers.ApiType
 import com.bucket.data.providers.ProviderUrls
 import com.bucket.data.transfer.Attachment
 import com.bucket.data.transfer.AttachmentStore
@@ -41,9 +42,15 @@ data class EndpointConfig(
     val temperature: String = "",
     val topP: String = "",
     val extraBody: String = "",
+    val apiType: String = ApiType.OpenAI.id,
 )
 
-data class RawRequest(val url: String, val body: JsonObject, val wireBody: JsonObject = body)
+data class RawRequest(
+    val url: String,
+    val body: JsonObject,
+    val wireBody: JsonObject = body,
+    val apiType: String = ApiType.OpenAI.id,
+)
 
 data class AiResult(val content: String, val request: RawRequest, val ttfbMs: Long, val totalMs: Long)
 
@@ -73,10 +80,10 @@ class Endpoint(
             val id = Integer.toHexString((req.hashCode() xor System.nanoTime().toInt())).take(6)
             val t0 = System.nanoTime()
             logger(false, "[$id] >>> ${req.method} ${req.url}")
-            val auth = req.header("Authorization")
-            if (auth != null) {
-                val redacted = if (auth.length > 12) auth.take(12) + "..." else "..."
-                logger(false, "[$id] >>> Authorization: $redacted")
+            for (name in listOf("Authorization", "x-api-key", "x-goog-api-key")) {
+                val value = req.header(name) ?: continue
+                val redacted = if (value.length > 12) value.take(12) + "..." else "..."
+                logger(false, "[$id] >>> $name: $redacted")
             }
             try {
                 val resp = chain.proceed(req)
@@ -95,38 +102,288 @@ class Endpoint(
     fun buildRequest(messages: List<ChatTurn>, config: EndpointConfig, stream: Boolean = true): RawRequest {
         val configured = config.apiUrl.trim()
         if (configured.isEmpty()) throw EndpointException("No API URL configured. Set apiUrl in Prompt Settings.")
-        val url = ProviderUrls.normalize(configured)
+        val apiType = ApiType.from(config.apiType)
         val expanded = if (attachmentStore != null && messages.any { it.attachments.isNotEmpty() }) {
             attachmentStore.expandMessages(messages)
         } else {
             null
         }
-        val body = LinkedHashMap<String, JsonElement>()
-        body["model"] = JsonPrimitive(config.model.ifEmpty { "gpt-4o" })
-        body["messages"] = expanded?.display ?: buildJsonArray {
+        val plain = buildJsonArray {
             messages.forEach { add(buildJsonObject { put("role", it.role); put("content", it.content) }) }
         }
-        body["stream"] = JsonPrimitive(stream)
-        jsNumber(config.temperature)?.takeIf { config.temperature != "" && it in 0.0..2.0 }?.let { body["temperature"] = num(it) }
-        jsNumber(config.topP)?.takeIf { config.topP != "" && it in 0.0..1.0 }?.let { body["top_p"] = num(it) }
-        val extra = config.extraBody.trim()
-        if (extra.isNotEmpty()) {
-            val parsed = try {
-                Json.parseToJsonElement(extra)
-            } catch (_: Exception) {
-                throw EndpointException("Extra body must be valid JSON")
+        val displayMessages = expanded?.display ?: plain
+        val wireMessages = expanded?.api ?: plain
+        val model = config.model.ifEmpty { "gpt-4o" }
+        val extra = parseExtra(config.extraBody)
+        val url = when (apiType) {
+            ApiType.OpenAI -> ProviderUrls.normalize(configured)
+            ApiType.Anthropic, ApiType.Responses, ApiType.Ollama -> ProviderUrls.normalize(configured, apiType.id)
+            ApiType.Gemini -> ProviderUrls.geminiUrl(configured, model, stream)
+            ApiType.GeminiInteractions -> ProviderUrls.interactionsUrl(configured, stream)
+        }
+        fun build(msgs: JsonArray): JsonObject {
+            val body = LinkedHashMap<String, JsonElement>()
+            when (apiType) {
+                ApiType.OpenAI -> {
+                    body["model"] = JsonPrimitive(model)
+                    body["messages"] = msgs
+                    body["stream"] = JsonPrimitive(stream)
+                    numberIn(config.temperature, 0.0..2.0)?.let { body["temperature"] = num(it) }
+                    numberIn(config.topP, 0.0..1.0)?.let { body["top_p"] = num(it) }
+                }
+                ApiType.Anthropic -> {
+                    val system = systemText(msgs)
+                    body["model"] = JsonPrimitive(model)
+                    body["max_tokens"] = JsonPrimitive(4096)
+                    if (system.isNotEmpty()) body["system"] = JsonPrimitive(system)
+                    body["messages"] = anthropicMessages(msgs)
+                    body["stream"] = JsonPrimitive(stream)
+                    numberIn(config.temperature, 0.0..1.0)?.let { body["temperature"] = num(it) }
+                    numberIn(config.topP, 0.0..1.0)?.let { body["top_p"] = num(it) }
+                }
+                ApiType.Gemini -> {
+                    val system = systemText(msgs)
+                    if (system.isNotEmpty()) {
+                        body["systemInstruction"] = buildJsonObject {
+                            put("parts", buildJsonArray { add(buildJsonObject { put("text", system) }) })
+                        }
+                    }
+                    body["contents"] = geminiContents(msgs)
+                    geminiGenerationConfig(config, snakeCase = false)?.let { body["generationConfig"] = it }
+                }
+                ApiType.GeminiInteractions -> {
+                    val system = systemText(msgs)
+                    body["model"] = JsonPrimitive(model)
+                    if (system.isNotEmpty()) body["system_instruction"] = JsonPrimitive(system)
+                    body["input"] = interactionsInput(msgs)
+                    geminiGenerationConfig(config, snakeCase = true)?.let { body["generation_config"] = it }
+                    body["stream"] = JsonPrimitive(stream)
+                }
+                ApiType.Responses -> {
+                    val system = systemText(msgs)
+                    body["model"] = JsonPrimitive(model)
+                    if (system.isNotEmpty()) body["instructions"] = JsonPrimitive(system)
+                    body["input"] = responsesInput(msgs)
+                    body["stream"] = JsonPrimitive(stream)
+                    numberIn(config.temperature, 0.0..2.0)?.let { body["temperature"] = num(it) }
+                    numberIn(config.topP, 0.0..1.0)?.let { body["top_p"] = num(it) }
+                }
+                ApiType.Ollama -> {
+                    body["model"] = JsonPrimitive(model)
+                    body["messages"] = ollamaMessages(msgs)
+                    body["stream"] = JsonPrimitive(stream)
+                    val options = LinkedHashMap<String, JsonElement>()
+                    numberIn(config.temperature, 0.0..2.0)?.let { options["temperature"] = num(it) }
+                    numberIn(config.topP, 0.0..1.0)?.let { options["top_p"] = num(it) }
+                    if (options.isNotEmpty()) body["options"] = JsonObject(options)
+                }
             }
-            if (parsed !is JsonObject) throw EndpointException("Extra body must be a valid JSON object")
-            // Object.assign: existing keys keep their position, new ones append.
-            parsed.forEach { (k, v) -> body[k] = v }
+            extra?.forEach { (k, v) -> body[k] = v }
+            return JsonObject(body)
         }
-        val displayObj = JsonObject(body)
-        val wireObj = if (expanded != null) {
-            JsonObject(LinkedHashMap(body).apply { put("messages", expanded.api) })
-        } else {
-            displayObj
+        val displayObj = build(displayMessages)
+        val wireObj = build(wireMessages)
+        return RawRequest(url, displayObj, wireObj, apiType.id)
+    }
+
+    private fun parseExtra(raw: String): JsonObject? {
+        val extra = raw.trim()
+        if (extra.isEmpty()) return null
+        val parsed = try {
+            Json.parseToJsonElement(extra)
+        } catch (_: Exception) {
+            throw EndpointException("Extra body must be valid JSON")
         }
-        return RawRequest(url, displayObj, wireObj)
+        if (parsed !is JsonObject) throw EndpointException("Extra body must be a valid JSON object")
+        return parsed
+    }
+
+    private fun numberIn(raw: String, range: ClosedFloatingPointRange<Double>): Double? =
+        if (raw == "") null else jsNumber(raw)?.takeIf { it in range }
+
+    private fun stringOf(el: JsonElement?): String =
+        (el as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
+
+    private fun contentText(el: JsonElement?): String = when (el) {
+        is JsonPrimitive -> if (el.isString) el.content else ""
+        is JsonArray -> el.joinToString("") { part ->
+            val o = part as? JsonObject ?: return@joinToString ""
+            when (stringOf(o["type"])) {
+                "text" -> stringOf(o["text"])
+                "image_url" -> stringOf((o["image_url"] as? JsonObject)?.get("url"))
+                else -> ""
+            }
+        }
+        else -> ""
+    }
+
+    private fun systemText(msgs: JsonArray): String = msgs.filterIsInstance<JsonObject>()
+        .filter { stringOf(it["role"]) in setOf("system", "developer") }
+        .joinToString("\n\n") { contentText(it["content"]) }
+        .trim()
+
+    private fun parseDataUrl(url: String): Pair<String, String>? {
+        if (!url.startsWith("data:") || !url.contains(";base64,")) return null
+        val mime = url.removePrefix("data:").substringBefore(";base64,")
+        val data = url.substringAfter(";base64,")
+        return mime.ifEmpty { "application/octet-stream" } to data
+    }
+
+    private fun anthropicMessages(msgs: JsonArray): JsonArray = buildJsonArray {
+        for (el in msgs) {
+            val o = el as? JsonObject ?: continue
+            val role = stringOf(o["role"])
+            if (role.isEmpty() || role == "system" || role == "developer") continue
+            val content = when (val c = o["content"]) {
+                is JsonPrimitive -> c
+                is JsonArray -> buildJsonArray {
+                    for (part in c.filterIsInstance<JsonObject>()) {
+                        when (stringOf(part["type"])) {
+                            "text" -> add(buildJsonObject { put("type", "text"); put("text", stringOf(part["text"])) })
+                            "image_url" -> {
+                                val url = stringOf((part["image_url"] as? JsonObject)?.get("url"))
+                                val data = parseDataUrl(url)
+                                if (data != null) {
+                                    add(buildJsonObject {
+                                        put("type", "image")
+                                        put("source", buildJsonObject {
+                                            put("type", "base64")
+                                            put("media_type", data.first)
+                                            put("data", data.second)
+                                        })
+                                    })
+                                } else {
+                                    add(buildJsonObject { put("type", "text"); put("text", url) })
+                                }
+                            }
+                            else -> add(buildJsonObject { put("type", "text"); put("text", "[Attachment]") })
+                        }
+                    }
+                }
+                else -> JsonPrimitive("")
+            }
+            add(buildJsonObject { put("role", role); put("content", content) })
+        }
+    }
+
+    private fun geminiParts(content: JsonElement?, interactions: Boolean): JsonArray = buildJsonArray {
+        fun addText(text: String) {
+            if (text.isEmpty()) return
+            if (interactions) add(buildJsonObject { put("type", "text"); put("text", text) })
+            else add(buildJsonObject { put("text", text) })
+        }
+        fun addImage(mime: String, data: String) {
+            if (interactions) add(buildJsonObject { put("type", "image"); put("data", data); put("mime_type", mime) })
+            else add(buildJsonObject { put("inlineData", buildJsonObject { put("mimeType", mime); put("data", data) }) })
+        }
+        when (content) {
+            is JsonPrimitive -> if (content.isString) addText(content.content)
+            is JsonArray -> for (part in content.filterIsInstance<JsonObject>()) {
+                when (stringOf(part["type"])) {
+                    "text" -> addText(stringOf(part["text"]))
+                    "image_url" -> {
+                        val url = stringOf((part["image_url"] as? JsonObject)?.get("url"))
+                        val data = parseDataUrl(url)
+                        if (data != null) addImage(data.first, data.second) else addText(url)
+                    }
+                    else -> addText("[Attachment]")
+                }
+            }
+            else -> Unit
+        }
+    }
+
+    private fun geminiContents(msgs: JsonArray): JsonArray = buildJsonArray {
+        for (el in msgs) {
+            val o = el as? JsonObject ?: continue
+            val role = stringOf(o["role"])
+            if (role.isEmpty() || role == "system" || role == "developer") continue
+            add(buildJsonObject {
+                put("role", if (role == "assistant") "model" else "user")
+                put("parts", geminiParts(o["content"], interactions = false))
+            })
+        }
+    }
+
+    private fun interactionsInput(msgs: JsonArray): JsonArray = buildJsonArray {
+        for (el in msgs) {
+            val o = el as? JsonObject ?: continue
+            val role = stringOf(o["role"])
+            if (role.isEmpty() || role == "system" || role == "developer") continue
+            add(buildJsonObject {
+                put("type", if (role == "assistant") "model_output" else "user_input")
+                put("content", geminiParts(o["content"], interactions = true))
+            })
+        }
+    }
+
+    private fun geminiGenerationConfig(config: EndpointConfig, snakeCase: Boolean): JsonObject? {
+        val gc = LinkedHashMap<String, JsonElement>()
+        numberIn(config.temperature, 0.0..2.0)?.let { gc["temperature"] = num(it) }
+        numberIn(config.topP, 0.0..1.0)?.let { gc[if (snakeCase) "top_p" else "topP"] = num(it) }
+        return if (gc.isEmpty()) null else JsonObject(gc)
+    }
+
+    private fun responsesInput(msgs: JsonArray): JsonArray = buildJsonArray {
+        for (el in msgs) {
+            val o = el as? JsonObject ?: continue
+            val role = stringOf(o["role"])
+            if (role.isEmpty() || role == "system" || role == "developer") continue
+            add(buildJsonObject {
+                put("role", role)
+                when (val c = o["content"]) {
+                    is JsonPrimitive -> put("content", c.content)
+                    is JsonArray -> put("content", buildJsonArray {
+                        for (part in c.filterIsInstance<JsonObject>()) {
+                            when (stringOf(part["type"])) {
+                                "text" -> add(buildJsonObject { put("type", "input_text"); put("text", stringOf(part["text"])) })
+                                "image_url" -> {
+                                    val url = stringOf((part["image_url"] as? JsonObject)?.get("url"))
+                                    if (url.startsWith("data:")) {
+                                        add(buildJsonObject { put("type", "input_image"); put("image_url", url) })
+                                    } else {
+                                        add(buildJsonObject { put("type", "input_text"); put("text", url) })
+                                    }
+                                }
+                                else -> add(buildJsonObject { put("type", "input_text"); put("text", "[Attachment]") })
+                            }
+                        }
+                    })
+                    else -> put("content", "")
+                }
+            })
+        }
+    }
+
+    private fun ollamaMessages(msgs: JsonArray): JsonArray = buildJsonArray {
+        for (el in msgs) {
+            val o = el as? JsonObject ?: continue
+            val role = stringOf(o["role"])
+            if (role.isEmpty()) continue
+            val images = ArrayList<String>()
+            val text = when (val c = o["content"]) {
+                is JsonPrimitive -> c.content
+                is JsonArray -> buildString {
+                    for (part in c.filterIsInstance<JsonObject>()) {
+                        when (stringOf(part["type"])) {
+                            "text" -> append(stringOf(part["text"]))
+                            "image_url" -> {
+                                val url = stringOf((part["image_url"] as? JsonObject)?.get("url"))
+                                val data = parseDataUrl(url)
+                                if (data != null) images += data.second else append(url)
+                            }
+                            else -> append("[Attachment]")
+                        }
+                    }
+                }
+                else -> ""
+            }
+            add(buildJsonObject {
+                put("role", role)
+                put("content", text)
+                if (images.isNotEmpty()) put("images", JsonArray(images.map { JsonPrimitive(it) }))
+            })
+        }
     }
 
     suspend fun stream(request: RawRequest, apiKey: String, userText: String, onToken: (String) -> Unit): AiResult {
@@ -138,7 +395,7 @@ class Endpoint(
             val total = (System.nanoTime() - t0) / 1_000_000
             return AiResult(content, request, 30, total)
         }
-        val acc = StreamAccumulator(onToken, t0)
+        val acc = StreamAccumulator(onToken, t0, request.apiType)
         val httpRequest = buildHttpRequest(request, apiKey)
         val call = http.newCall(httpRequest)
         val response = try {
@@ -199,15 +456,102 @@ class Endpoint(
             throw EndpointException("Network error: ${e.message ?: e.javaClass.simpleName}")
         }
         if (code !in 200..299) throw EndpointException("API error $code: $text")
-        val message = (((runCatching { Json.parseToJsonElement(text) as? JsonObject }.getOrNull())?.get("choices") as? JsonArray)
-            ?.firstOrNull() as? JsonObject)?.get("message") as? JsonObject
-        val content = (message?.get("content") as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
-        val reasoning = listOf("reasoning_content", "reasoning").firstNotNullOfOrNull { key ->
-            (message?.get(key) as? JsonPrimitive)?.takeIf { it.isString && it.content.isNotEmpty() }?.content
-        } ?: return content
+        return parseComplete(text, request.apiType)
+    }
+
+    fun parseComplete(text: String, apiType: String): String {
+        val parsed = runCatching { Json.parseToJsonElement(text) as? JsonObject }.getOrNull() ?: return ""
+        val (content, reasoning) = when (ApiType.from(apiType)) {
+            ApiType.OpenAI -> parseOpenAiComplete(parsed)
+            ApiType.Anthropic -> parseAnthropicComplete(parsed)
+            ApiType.Gemini -> parseGeminiComplete(parsed)
+            ApiType.GeminiInteractions -> parseInteractionsComplete(parsed)
+            ApiType.Responses -> parseResponsesComplete(parsed)
+            ApiType.Ollama -> parseOllamaComplete(parsed)
+        }
+        if (reasoning.isEmpty()) return content
         return buildString {
             append(THINK_OPEN).append(reasoning).append(THINK_CLOSE).append(content)
         }
+    }
+
+    private fun parseOpenAiComplete(parsed: JsonObject): Pair<String, String> {
+        val message = ((parsed["choices"] as? JsonArray)?.firstOrNull() as? JsonObject)?.get("message") as? JsonObject
+        val content = stringOf(message?.get("content"))
+        val reasoning = listOf("reasoning_content", "reasoning").firstNotNullOfOrNull { key ->
+            (message?.get(key) as? JsonPrimitive)?.takeIf { it.isString && it.content.isNotEmpty() }?.content
+        }.orEmpty()
+        return content to reasoning
+    }
+
+    private fun parseAnthropicComplete(parsed: JsonObject): Pair<String, String> {
+        val blocks = (parsed["content"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
+        val content = blocks.filter { stringOf(it["type"]) == "text" }.joinToString("") { stringOf(it["text"]) }
+        val reasoning = blocks.filter { stringOf(it["type"]) == "thinking" }.joinToString("") { stringOf(it["thinking"]) }
+        return content to reasoning
+    }
+
+    private fun parseGeminiComplete(parsed: JsonObject): Pair<String, String> {
+        val parts = ((((parsed["candidates"] as? JsonArray)?.firstOrNull() as? JsonObject)?.get("content") as? JsonObject)?.get("parts") as? JsonArray)
+            .orEmpty().filterIsInstance<JsonObject>()
+        val content = StringBuilder()
+        val reasoning = StringBuilder()
+        for (part in parts) {
+            val text = stringOf(part["text"])
+            if (text.isEmpty()) continue
+            if ((part["thought"] as? JsonPrimitive)?.content == "true") reasoning.append(text) else content.append(text)
+        }
+        return content.toString() to reasoning.toString()
+    }
+
+    private fun parseInteractionsComplete(parsed: JsonObject): Pair<String, String> {
+        val content = StringBuilder()
+        val reasoning = StringBuilder()
+        val steps = (parsed["steps"] as? JsonArray).orEmpty()
+        if (steps.isNotEmpty()) {
+            for (step in steps.filterIsInstance<JsonObject>()) {
+                when (stringOf(step["type"])) {
+                    "model_output" -> for (part in (step["content"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()) {
+                        if (stringOf(part["type"]) == "text") content.append(stringOf(part["text"]))
+                    }
+                    "thought" -> reasoning.append(stringOf(step["summary"]))
+                }
+            }
+        } else {
+            for (item in (parsed["outputs"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()) {
+                when (stringOf(item["type"])) {
+                    "text" -> content.append(stringOf(item["text"]))
+                    "thought" -> reasoning.append(stringOf(item["summary"]))
+                }
+            }
+        }
+        return content.toString() to reasoning.toString()
+    }
+
+    private fun parseResponsesComplete(parsed: JsonObject): Pair<String, String> {
+        val content = StringBuilder()
+        val reasoning = StringBuilder()
+        for (item in (parsed["output"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()) {
+            when (stringOf(item["type"])) {
+                "message" -> for (part in (item["content"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()) {
+                    if (stringOf(part["type"]) in setOf("output_text", "text")) content.append(stringOf(part["text"]))
+                }
+                "reasoning" -> {
+                    for (part in (item["summary"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()) {
+                        reasoning.append(stringOf(part["text"]))
+                    }
+                    for (part in (item["content"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()) {
+                        reasoning.append(stringOf(part["text"]))
+                    }
+                }
+            }
+        }
+        return content.toString() to reasoning.toString()
+    }
+
+    private fun parseOllamaComplete(parsed: JsonObject): Pair<String, String> {
+        val message = parsed["message"] as? JsonObject
+        return stringOf(message?.get("content")) to stringOf(message?.get("thinking"))
     }
 
     /** `getEmbeddings`: batches of 32, response items ordered by `index`. */
@@ -258,7 +602,17 @@ class Endpoint(
         Request.Builder()
             .url(request.url)
             .header("Content-Type", "application/json")
-            .apply { if (apiKey.isNotBlank()) header("Authorization", "Bearer ${apiKey.trim()}") }
+            .apply {
+                val key = apiKey.trim()
+                when (ApiType.from(request.apiType)) {
+                    ApiType.Anthropic -> {
+                        header("anthropic-version", "2023-06-01")
+                        if (key.isNotBlank()) header("x-api-key", key)
+                    }
+                    ApiType.Gemini, ApiType.GeminiInteractions -> if (key.isNotBlank()) header("x-goog-api-key", key)
+                    else -> if (key.isNotBlank()) header("Authorization", "Bearer $key")
+                }
+            }
             .post(request.wireBody.toString().toRequestBody("application/json".toMediaType()))
             .build()
     } catch (_: IllegalArgumentException) {
@@ -343,7 +697,11 @@ class Endpoint(
     }
 }
 
-class StreamAccumulator(private val onToken: (String) -> Unit, private val t0: Long = System.nanoTime()) {
+class StreamAccumulator(
+    private val onToken: (String) -> Unit,
+    private val t0: Long = System.nanoTime(),
+    private val apiType: String = ApiType.OpenAI.id,
+) {
     val content = StringBuilder()
     var ttfbMs = 0L
         private set
@@ -387,9 +745,12 @@ class StreamAccumulator(private val onToken: (String) -> Unit, private val t0: L
 
     fun cutOffNote() = if (content.isNotEmpty()) " (the reply was cut off)" else ""
 
-    /** True on `[DONE]`. */
+    /** True when the stream is finished (`[DONE]`, a terminal event, or `done`). */
     fun handleLine(line: String): Boolean {
         val trimmed = line.trim()
+        if (trimmed.isEmpty()) return false
+        val type = ApiType.from(apiType)
+        if (type == ApiType.Ollama) return handleOllama(trimmed)
         if (!trimmed.startsWith("data:")) return false
         val data = trimmed.substring(5).trimStart()
         if (data == "[DONE]") return true
@@ -398,6 +759,15 @@ class StreamAccumulator(private val onToken: (String) -> Unit, private val t0: L
         } catch (_: Exception) {
             null
         } ?: return false
+        return when (type) {
+            ApiType.Anthropic -> handleAnthropic(parsed)
+            ApiType.Gemini, ApiType.GeminiInteractions -> handleGemini(parsed, type == ApiType.GeminiInteractions)
+            ApiType.Responses -> handleResponses(parsed)
+            else -> handleOpenAi(parsed)
+        }
+    }
+
+    private fun handleOpenAi(parsed: JsonObject): Boolean {
         parsed["error"]?.takeIf(::jsTruthy)?.let { throw EndpointException(streamError(it)) }
         val delta = ((parsed["choices"] as? JsonArray)?.firstOrNull() as? JsonObject)?.get("delta") as? JsonObject ?: return false
         val rc = delta["reasoning_content"] as? JsonPrimitive
@@ -411,6 +781,77 @@ class StreamAccumulator(private val onToken: (String) -> Unit, private val t0: L
         val c = delta["content"] as? JsonPrimitive
         if (c != null && c.isString && c.content.isNotEmpty()) pushContent(c.content)
         return false
+    }
+
+    private fun handleAnthropic(parsed: JsonObject): Boolean {
+        parsed["error"]?.takeIf(::jsTruthy)?.let { throw EndpointException(streamError(it)) }
+        when ((parsed["type"] as? JsonPrimitive)?.content) {
+            "content_block_delta" -> {
+                val delta = parsed["delta"] as? JsonObject ?: return false
+                when ((delta["type"] as? JsonPrimitive)?.content) {
+                    "text_delta" -> (delta["text"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotEmpty() }?.let(::pushContent)
+                    "thinking_delta" -> (delta["thinking"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotEmpty() }?.let(::pushReasoning)
+                }
+            }
+            "message_stop" -> return true
+        }
+        return false
+    }
+
+    private fun handleGemini(parsed: JsonObject, interactions: Boolean): Boolean {
+        parsed["error"]?.takeIf(::jsTruthy)?.let { throw EndpointException(streamError(it)) }
+        if (interactions) {
+            val event = (parsed["event_type"] as? JsonPrimitive)?.content ?: (parsed["type"] as? JsonPrimitive)?.content
+            val delta = parsed["delta"] as? JsonObject
+            if (delta != null) {
+                when ((delta["type"] as? JsonPrimitive)?.content) {
+                    "text" -> (delta["text"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotEmpty() }?.let(::pushContent)
+                    "thought", "thought_summary" -> {
+                        val t = ((delta["text"] ?: delta["thought"]) as? JsonPrimitive)?.takeIf { it.isString }?.content
+                        if (!t.isNullOrEmpty()) pushReasoning(t)
+                    }
+                }
+            }
+            return event == "interaction.completed" || event == "interaction.incomplete"
+        }
+        val parts = ((((parsed["candidates"] as? JsonArray)?.firstOrNull() as? JsonObject)?.get("content") as? JsonObject)?.get("parts") as? JsonArray)
+            ?: return false
+        for (part in parts.filterIsInstance<JsonObject>()) {
+            val text = (part["text"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+            if (text.isNullOrEmpty()) continue
+            if ((part["thought"] as? JsonPrimitive)?.content == "true") pushReasoning(text) else pushContent(text)
+        }
+        return false
+    }
+
+    private fun handleResponses(parsed: JsonObject): Boolean {
+        val type = (parsed["type"] as? JsonPrimitive)?.content
+        when (type) {
+            "response.output_text.delta" -> (parsed["delta"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotEmpty() }?.let(::pushContent)
+            "response.reasoning_summary_text.delta", "response.reasoning_text.delta" ->
+                (parsed["delta"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotEmpty() }?.let(::pushReasoning)
+            "response.completed", "response.incomplete" -> return true
+            "response.failed" -> {
+                val err = (parsed["response"] as? JsonObject)?.get("error") ?: parsed["error"] ?: JsonPrimitive("response failed")
+                throw EndpointException(streamError(err))
+            }
+            "error" -> throw EndpointException(streamError(parsed["error"] ?: parsed))
+        }
+        parsed["error"]?.takeIf(::jsTruthy)?.let { throw EndpointException(streamError(it)) }
+        return false
+    }
+
+    private fun handleOllama(line: String): Boolean {
+        val parsed = try {
+            Json.parseToJsonElement(line) as? JsonObject
+        } catch (_: Exception) {
+            null
+        } ?: return false
+        parsed["error"]?.takeIf(::jsTruthy)?.let { throw EndpointException(streamError(it)) }
+        val message = parsed["message"] as? JsonObject
+        (message?.get("thinking") as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotEmpty() }?.let(::pushReasoning)
+        (message?.get("content") as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotEmpty() }?.let(::pushContent)
+        return (parsed["done"] as? JsonPrimitive)?.content == "true"
     }
 
     /** JS truthiness, for RN's `if (parsed?.error)`. */

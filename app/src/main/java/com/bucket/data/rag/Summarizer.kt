@@ -141,6 +141,7 @@ class Summarizer(
             temperature = promptConfig.temperature,
             topP = promptConfig.topP,
             extraBody = promptConfig.extraBody,
+            apiType = promptConfig.apiType,
         )
         return AttachmentStore.runWithMedia(digested?.media.orEmpty()) { media ->
             val turns = listOf(

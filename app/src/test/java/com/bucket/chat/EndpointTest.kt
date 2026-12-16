@@ -53,8 +53,10 @@ class EndpointTest {
         )
     }
 
-    private fun accumulate(vararg lines: String): String {
-        val acc = StreamAccumulator({})
+    private fun accumulate(vararg lines: String): String = accumulate(apiType = "openai", lines.toList())
+
+    private fun accumulate(apiType: String, lines: List<String>): String {
+        val acc = StreamAccumulator({}, apiType = apiType)
         for (l in lines) if (acc.handleLine(l)) break
         acc.finish()
         return acc.content.toString()
@@ -276,6 +278,273 @@ class EndpointTest {
             assertEquals("API error 500: boom", assertThrows(EndpointException::class.java) {
                 runBlocking { e.complete(req, "k", "hi") }
             }.message)
+        }
+    }
+
+    @Test fun otherApiTypesBuildTheirSchemas() {
+        val anthropic = e.buildRequest(
+            turns,
+            EndpointConfig("https://api.anthropic.com", model = "claude", temperature = "0.5", topP = "0.9", apiType = "anthropic"),
+        )
+        assertEquals("https://api.anthropic.com/v1/messages", anthropic.url)
+        assertEquals(
+            """{"model":"claude","max_tokens":4096,"system":"sys","messages":[{"role":"user","content":"hi"}],"stream":true,"temperature":0.5,"top_p":0.9}""",
+            anthropic.body.toString(),
+        )
+
+        val gemini = e.buildRequest(
+            turns,
+            EndpointConfig("https://generativelanguage.googleapis.com", model = "gemini-2.5-flash", temperature = "0.5", topP = "0.9", apiType = "gemini"),
+        )
+        assertEquals("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse", gemini.url)
+        assertEquals(
+            """{"systemInstruction":{"parts":[{"text":"sys"}]},"contents":[{"role":"user","parts":[{"text":"hi"}]}],"generationConfig":{"temperature":0.5,"topP":0.9}}""",
+            gemini.body.toString(),
+        )
+        val geminiComplete = e.buildRequest(turns, EndpointConfig("https://generativelanguage.googleapis.com/v1beta", model = "m", apiType = "gemini"), stream = false)
+        assertEquals("https://generativelanguage.googleapis.com/v1beta/models/m:generateContent", geminiComplete.url)
+
+        val interactions = e.buildRequest(
+            turns,
+            EndpointConfig("https://generativelanguage.googleapis.com", model = "m", apiType = "gemini-interactions"),
+        )
+        assertEquals("https://generativelanguage.googleapis.com/v1/interactions?alt=sse", interactions.url)
+        assertEquals(
+            """{"model":"m","system_instruction":"sys","input":[{"type":"user_input","content":[{"type":"text","text":"hi"}]}],"stream":true}""",
+            interactions.body.toString(),
+        )
+
+        val responses = e.buildRequest(
+            turns,
+            EndpointConfig("https://api.openai.com/v1", model = "gpt", apiType = "responses"),
+        )
+        assertEquals("https://api.openai.com/v1/responses", responses.url)
+        assertEquals(
+            """{"model":"gpt","instructions":"sys","input":[{"role":"user","content":"hi"}],"stream":true}""",
+            responses.body.toString(),
+        )
+
+        val ollama = e.buildRequest(
+            turns,
+            EndpointConfig("http://h:11434", model = "llama3", temperature = "0.5", topP = "0.9", apiType = "ollama"),
+        )
+        assertEquals("http://h:11434/api/chat", ollama.url)
+        assertEquals(
+            """{"model":"llama3","messages":[{"role":"system","content":"sys"},{"role":"user","content":"hi"}],"stream":true,"options":{"temperature":0.5,"top_p":0.9}}""",
+            ollama.body.toString(),
+        )
+    }
+
+    @Test fun otherApiTypesNormalizeUrls() {
+        assertEquals("https://api.anthropic.com/v1/messages", ProviderUrls.normalize("https://api.anthropic.com", "anthropic"))
+        assertEquals("https://api.anthropic.com/v1/messages", ProviderUrls.normalize("https://api.anthropic.com/v1/messages", "anthropic"))
+        assertEquals("https://api.openai.com/v1/responses", ProviderUrls.normalize("https://api.openai.com/v1", "responses"))
+        assertEquals("https://generativelanguage.googleapis.com/v1beta", ProviderUrls.normalize("https://generativelanguage.googleapis.com", "gemini"))
+        assertEquals(
+            "https://generativelanguage.googleapis.com/v1beta",
+            ProviderUrls.normalize("https://generativelanguage.googleapis.com/v1beta/models/m:streamGenerateContent", "gemini"),
+        )
+        assertEquals("https://generativelanguage.googleapis.com/v1/interactions", ProviderUrls.normalize("https://generativelanguage.googleapis.com", "gemini-interactions"))
+        assertEquals("https://generativelanguage.googleapis.com/v1beta/interactions", ProviderUrls.normalize("https://generativelanguage.googleapis.com/v1beta", "gemini-interactions"))
+        assertEquals("http://h:11434/api/chat", ProviderUrls.normalize("http://h:11434", "ollama"))
+        assertEquals("http://h:11434/api/chat", ProviderUrls.normalize("http://h:11434/api/chat", "ollama"))
+    }
+
+    @Test fun otherApiTypesStreamParsing() {
+        assertEquals(
+            "<think>hmm</think>Hi",
+            accumulate(
+                "anthropic",
+                listOf(
+                    """data: {"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"hmm"}}""",
+                    """data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"Hi"}}""",
+                    """data: {"type":"message_stop"}""",
+                    """data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"ignored"}}""",
+                ),
+            ),
+        )
+        assertEquals(
+            "<think>why </think>ok",
+            accumulate(
+                "gemini",
+                listOf(
+                    """data: {"candidates":[{"content":{"parts":[{"thought":true,"text":"why "}]}}]}""",
+                    """data: {"candidates":[{"content":{"parts":[{"text":"ok"}]}}]}""",
+                ),
+            ),
+        )
+        assertEquals(
+            "<think>hm</think>yo",
+            accumulate(
+                "gemini-interactions",
+                listOf(
+                    """data: {"event_type":"step.delta","delta":{"type":"thought_summary","text":"hm"}}""",
+                    """data: {"event_type":"step.delta","delta":{"type":"text","text":"yo"}}""",
+                    """data: {"event_type":"interaction.completed"}""",
+                ),
+            ),
+        )
+        assertEquals(
+            "<think>r</think>a",
+            accumulate(
+                "responses",
+                listOf(
+                    """data: {"type":"response.reasoning_summary_text.delta","delta":"r"}""",
+                    """data: {"type":"response.output_text.delta","delta":"a"}""",
+                    """data: {"type":"response.completed"}""",
+                    """data: {"type":"response.output_text.delta","delta":"ignored"}""",
+                ),
+            ),
+        )
+        assertEquals(
+            "<think>t</think>c",
+            accumulate(
+                "ollama",
+                listOf(
+                    """{"message":{"thinking":"t"},"done":false}""",
+                    """{"message":{"content":"c"},"done":false}""",
+                    """{"message":{"content":""},"done":true}""",
+                ),
+            ),
+        )
+        val err = assertThrows(EndpointException::class.java) {
+            StreamAccumulator({}, apiType = "responses").handleLine("""data: {"type":"response.failed","response":{"error":{"message":"nope"}}}""")
+        }
+        assertEquals("API error in stream: nope", err.message)
+    }
+
+    @Test fun otherApiTypesCompleteParsing() {
+        assertEquals(
+            "<think>why</think>hi",
+            e.parseComplete("""{"content":[{"type":"thinking","thinking":"why"},{"type":"text","text":"hi"}]}""", "anthropic"),
+        )
+        assertEquals(
+            "<think>r</think>ok",
+            e.parseComplete("""{"candidates":[{"content":{"parts":[{"thought":true,"text":"r"},{"text":"ok"}]}}]}""", "gemini"),
+        )
+        assertEquals(
+            "<think>hm</think>yo",
+            e.parseComplete(
+                """{"steps":[{"type":"thought","summary":"hm"},{"type":"model_output","content":[{"type":"text","text":"yo"}]}]}""",
+                "gemini-interactions",
+            ),
+        )
+        assertEquals(
+            "<think>r</think>a",
+            e.parseComplete(
+                """{"output":[{"type":"reasoning","summary":[{"type":"summary_text","text":"r"}]},{"type":"message","content":[{"type":"output_text","text":"a"}]}]}""",
+                "responses",
+            ),
+        )
+        assertEquals(
+            "<think>t</think>c",
+            e.parseComplete("""{"message":{"thinking":"t","content":"c"}}""", "ollama"),
+        )
+    }
+
+    @Test fun otherApiTypesSendTheirHeaders() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(
+                MockResponse.Builder().addHeader("Content-Type", "text/event-stream").body(
+                    "data: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"ok\"}}\n\n" +
+                        "data: {\"type\":\"message_stop\"}\n\n",
+                ).build(),
+            )
+            server.enqueue(
+                MockResponse.Builder().addHeader("Content-Type", "text/event-stream").body(
+                    "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"ok\"}]}}]}\n\n",
+                ).build(),
+            )
+            server.start()
+            val anthropic = e.buildRequest(turns, EndpointConfig(server.url("/").toString(), model = "c", apiType = "anthropic"))
+            assertEquals("ok", e.stream(anthropic, "k", "hi") {}.content)
+            val aReq = server.takeRequest()
+            assertEquals("/v1/messages", aReq.url.encodedPath)
+            assertEquals("k", aReq.headers["x-api-key"])
+            assertEquals("2023-06-01", aReq.headers["anthropic-version"])
+            assertEquals(null, aReq.headers["Authorization"])
+
+            val gemini = e.buildRequest(turns, EndpointConfig(server.url("/").toString(), model = "g", apiType = "gemini"))
+            assertEquals("ok", e.stream(gemini, "k", "hi") {}.content)
+            val gReq = server.takeRequest()
+            assertEquals("/v1beta/models/g:streamGenerateContent?alt=sse", gReq.url.encodedPath + "?" + gReq.url.encodedQuery)
+            assertEquals("k", gReq.headers["x-goog-api-key"])
+            assertEquals(null, gReq.headers["Authorization"])
+        }
+    }
+
+    @Test fun remainingApiTypesStreamEndToEnd() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(
+                MockResponse.Builder().addHeader("Content-Type", "text/event-stream").body(
+                    "data: {\"type\":\"response.reasoning_summary_text.delta\",\"delta\":\"r\"}\n\n" +
+                        "data: {\"type\":\"response.output_text.delta\",\"delta\":\"a\"}\n\n" +
+                        "data: {\"type\":\"response.output_text.delta\",\"delta\":\"b\"}\n\n" +
+                        "data: {\"type\":\"response.completed\"}\n\n",
+                ).build(),
+            )
+            server.enqueue(
+                MockResponse.Builder().addHeader("Content-Type", "text/event-stream").body(
+                    "data: {\"event_type\":\"step.delta\",\"delta\":{\"type\":\"thought_summary\",\"text\":\"t\"}}\n\n" +
+                        "data: {\"event_type\":\"step.delta\",\"delta\":{\"type\":\"text\",\"text\":\"ok\"}}\n\n" +
+                        "data: {\"event_type\":\"interaction.completed\"}\n\n",
+                ).build(),
+            )
+            server.enqueue(
+                MockResponse.Builder().addHeader("Content-Type", "application/x-ndjson").body(
+                    "{\"message\":{\"thinking\":\"h\"},\"done\":false}\n" +
+                        "{\"message\":{\"content\":\"yo\"},\"done\":false}\n" +
+                        "{\"message\":{\"content\":\"\"},\"done\":true}\n",
+                ).build(),
+            )
+            server.start()
+            val base = server.url("/").toString()
+
+            val responses = e.buildRequest(turns, EndpointConfig(base, model = "m", apiType = "responses"))
+            assertEquals("<think>r</think>ab", e.stream(responses, "k", "hi") {}.content)
+            val rReq = server.takeRequest()
+            assertEquals("/v1/responses", rReq.url.encodedPath)
+            assertEquals("Bearer k", rReq.headers["Authorization"])
+
+            val interactions = e.buildRequest(turns, EndpointConfig(base, model = "m", apiType = "gemini-interactions"))
+            assertEquals("<think>t</think>ok", e.stream(interactions, "k", "hi") {}.content)
+            val iReq = server.takeRequest()
+            assertEquals("/v1/interactions", iReq.url.encodedPath)
+            assertEquals("alt=sse", iReq.url.encodedQuery)
+            assertEquals("k", iReq.headers["x-goog-api-key"])
+
+            val ollama = e.buildRequest(turns, EndpointConfig(base, model = "m", apiType = "ollama"))
+            assertEquals("<think>h</think>yo", e.stream(ollama, "k", "hi") {}.content)
+            val oReq = server.takeRequest()
+            assertEquals("/api/chat", oReq.url.encodedPath)
+        }
+    }
+
+    @Test fun allApiTypesCompleteOverHttp() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse.Builder().body("""{"content":[{"type":"thinking","thinking":"r"},{"type":"text","text":"a"}]}""").build())
+            server.enqueue(MockResponse.Builder().body("""{"candidates":[{"content":{"parts":[{"thought":true,"text":"r"},{"text":"a"}]}}]}""").build())
+            server.enqueue(MockResponse.Builder().body("""{"steps":[{"type":"model_output","content":[{"type":"text","text":"a"}]}]}""").build())
+            server.enqueue(MockResponse.Builder().body("""{"output":[{"type":"message","content":[{"type":"output_text","text":"a"}]}]}""").build())
+            server.enqueue(MockResponse.Builder().body("""{"message":{"thinking":"r","content":"a"}}""").build())
+            server.start()
+            val base = server.url("/").toString()
+            val expected = mapOf(
+                "anthropic" to "<think>r</think>a",
+                "gemini" to "<think>r</think>a",
+                "gemini-interactions" to "a",
+                "responses" to "a",
+                "ollama" to "<think>r</think>a",
+            )
+            for ((type, want) in expected) {
+                val req = e.buildRequest(turns, EndpointConfig(base, model = "m", apiType = type), stream = false)
+                assertEquals(type, want, e.complete(req, "k", "hi"))
+            }
+            assertEquals("/v1/messages", server.takeRequest().url.encodedPath)
+            assertEquals("/v1beta/models/m:generateContent", server.takeRequest().url.encodedPath)
+            assertEquals("/v1/interactions", server.takeRequest().url.encodedPath)
+            assertEquals("/v1/responses", server.takeRequest().url.encodedPath)
+            assertEquals("/api/chat", server.takeRequest().url.encodedPath)
         }
     }
 

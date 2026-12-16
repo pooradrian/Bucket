@@ -269,7 +269,7 @@ object DebuggerEngine {
         val buildMs = (System.nanoTime() - t0) / 1_000_000.0
         val req = container.endpoint.buildRequest(
             turns,
-            EndpointConfig(config.apiUrl, config.apiKey, config.model, config.temperature, config.topP, config.extraBody),
+            EndpointConfig(config.apiUrl, config.apiKey, config.model, config.temperature, config.topP, config.extraBody, config.apiType),
         )
         val res = container.endpoint.stream(req, config.apiKey, message) {}
         io.log(
@@ -873,7 +873,7 @@ object DebuggerEngine {
         try {
             val req = container.endpoint.buildRequest(
                 listOf(ChatTurn("user", "hi")),
-                EndpointConfig(url, key, config.model.ifEmpty { "gpt-4o" }, extraBody = """{"max_tokens":5}"""),
+                EndpointConfig(url, key, config.model.ifEmpty { "gpt-4o" }, extraBody = """{"max_tokens":5}""", apiType = config.apiType),
             )
             container.endpoint.stream(req, key, "hi") {
                 chunks++

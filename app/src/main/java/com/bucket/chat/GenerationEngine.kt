@@ -311,6 +311,7 @@ class GenerationEngine(
                     temperature = config.temperature,
                     topP = config.topP,
                     extraBody = config.extraBody,
+                    apiType = config.apiType,
                 ),
             )
             request = built

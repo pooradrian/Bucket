@@ -1,7 +1,17 @@
 package com.bucket.ui.settings
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -11,11 +21,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bucket.AppContainer
+import com.bucket.data.providers.ApiType
 import com.bucket.data.providers.Provider
 import com.bucket.data.providers.ProviderRepository
 import com.bucket.data.providers.ProviderUrls
@@ -76,11 +91,13 @@ internal fun ProvidersSettings(
     var editingId by remember { mutableStateOf<String?>(null) }
     var editUrl by remember { mutableStateOf("") }
     var editKey by remember { mutableStateOf("") }
+    var editType by remember { mutableStateOf(ApiType.OpenAI.id) }
     var editError by remember { mutableStateOf<String?>(null) }
 
     var name by remember { mutableStateOf("") }
     var url by remember { mutableStateOf("") }
     var key by remember { mutableStateOf("") }
+    var type by remember { mutableStateOf(ApiType.OpenAI.id) }
     var addError by remember { mutableStateOf<String?>(null) }
 
     suspend fun selectProvider(id: String) {
@@ -92,6 +109,7 @@ internal fun ProvidersSettings(
         editingId = p.id
         editUrl = p.url
         editKey = ""
+        editType = ApiType.from(p.apiType).id
         editError = null
         confirmDelete = null
     }
@@ -105,7 +123,8 @@ internal fun ProvidersSettings(
         BucketCard(if (editing) Modifier else Modifier.pressable { scope.launch { selectProvider(p.id) } }) {
             CardTitle(if (active) "● ${p.name}" else p.name)
             if (editing) {
-                OutlinedField("Base URL", editUrl, "https://api.openai.com/v1") { editUrl = it }
+                ApiTypePicker(editType) { editType = it }
+                OutlinedField("Base URL", editUrl, urlPlaceholder(editType)) { editUrl = it }
                 if (ProviderUrls.isPlainHttp(editUrl)) CardSubtitle("⚠ Plain HTTP: the API key is sent unencrypted.")
                 OutlinedField("New API key (leave blank to keep)", editKey, "sk-...", secret = true) { editKey = it }
                 editError?.let { Text(it, color = c.danger, fontSize = 13.sp) }
@@ -118,8 +137,8 @@ internal fun ProvidersSettings(
                         }
                         editError = null
                         scope.launch {
-                            val normalized = ProviderUrls.normalize(editUrl)
-                            container.providers.update(p.copy(url = normalized))
+                            val normalized = ProviderUrls.normalize(editUrl, editType)
+                            container.providers.update(p.copy(url = normalized, apiType = editType))
                             if (editKey.isNotBlank()) {
                                 container.providers.setKey(p.id, editKey.trim())
                                 keyVersion++
@@ -130,7 +149,7 @@ internal fun ProvidersSettings(
                     }
                 }
             } else {
-                CardSubtitle(p.url)
+                CardSubtitle("${ApiType.from(p.apiType).label} · ${p.url}")
                 masked.value[p.id]?.takeIf { it.isNotEmpty() }?.let { CardSubtitle(it) }
                 if (ProviderUrls.isPlainHttp(p.url)) CardSubtitle("⚠ Plain HTTP: the API key is sent unencrypted.")
                 CardActionRow {
@@ -156,7 +175,8 @@ internal fun ProvidersSettings(
 
     SettingsSectionHeader("Add Provider")
     OutlinedField("Name", name, "e.g. OpenAI, Claude, Local") { name = it }
-    OutlinedField("Base URL", url, "https://api.openai.com/v1") { url = it }
+    ApiTypePicker(type) { type = it }
+    OutlinedField("Base URL", url, urlPlaceholder(type)) { url = it }
     if (ProviderUrls.isPlainHttp(url)) CardSubtitle("⚠ Plain HTTP: fine for a LAN server, unsafe over the internet.")
     OutlinedField("API key", key, "sk-... (leave empty for local)", secret = true) { key = it }
     addError?.let { Text(it, color = c.danger, fontSize = 13.sp) }
@@ -173,7 +193,7 @@ internal fun ProvidersSettings(
             addError = null
             scope.launch {
                 val hadNone = activeId.isNullOrEmpty()
-                val p = container.providers.add(name, url, key)
+                val p = container.providers.add(name, url, key, type)
                 if (hadNone || container.prompts.load().apiUrl.isEmpty()) selectProvider(p.id)
                 onLocalUrlSaved(p.url)
                 name = ""; url = ""; key = ""
@@ -181,4 +201,43 @@ internal fun ProvidersSettings(
         }
     }
     Spacer(Modifier.size(16.dp))
+}
+
+private fun urlPlaceholder(apiType: String): String = when (ApiType.from(apiType)) {
+    ApiType.OpenAI -> "https://api.openai.com/v1"
+    ApiType.Responses -> "https://api.openai.com/v1"
+    ApiType.Anthropic -> "https://api.anthropic.com"
+    ApiType.Gemini -> "https://generativelanguage.googleapis.com/v1beta"
+    ApiType.GeminiInteractions -> "https://generativelanguage.googleapis.com/v1beta"
+    ApiType.Ollama -> "http://192.168.1.10:11434"
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ApiTypePicker(value: String, onChange: (String) -> Unit) {
+    val c = Bucket.colors
+    val shape = RoundedCornerShape(Bucket.dimens.inputRadius)
+    Column(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+        Text("API type", color = c.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(bottom = 6.dp))
+        FlowRow(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            ApiType.options.forEach { (key, label) ->
+                val active = key == value
+                Box(
+                    Modifier
+                        .clip(shape)
+                        .background(if (active) c.accent else Color.Transparent)
+                        .border(1.dp, if (active) c.accent else c.borderPrimary, shape)
+                        .pressable { onChange(key) }
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(label, color = if (active) c.bgPrimary else c.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                }
+            }
+        }
+    }
 }

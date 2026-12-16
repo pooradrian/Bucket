@@ -589,6 +589,7 @@ class MemoryRepository(
             temperature = "0.2",
             topP = "",
             extraBody = config.extraBody,
+            apiType = config.apiType,
         )
         val request = endpoint.buildRequest(messages, endpointConfig, stream = false)
         return endpoint.complete(request, config.apiKey, messages.lastOrNull { it.role == "user" }?.content.orEmpty(), timeoutMs)
