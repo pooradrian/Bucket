@@ -26,11 +26,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bucket.AppContainer
 import com.bucket.data.providers.ApiType
+import com.bucket.data.providers.CatalogModel
+import com.bucket.data.providers.ModelCatalog
 import com.bucket.data.providers.Provider
 import com.bucket.data.providers.ProviderRepository
 import com.bucket.data.providers.ProviderUrls
@@ -75,6 +78,7 @@ internal fun ProvidersSettings(
         ) {
             onConfigChange(config.with("extraBody" to it))
         }
+        ModelCatalogPicker(container, config, onConfigChange)
         return
     }
 
@@ -201,6 +205,92 @@ internal fun ProvidersSettings(
         }
     }
     Spacer(Modifier.size(16.dp))
+}
+
+private const val MAX_CATALOG_ROWS = 50
+
+@Composable
+private fun ModelCatalogPicker(
+    container: AppContainer,
+    config: PromptConfig,
+    onConfigChange: (PromptConfig) -> Unit,
+) {
+    val c = Bucket.colors
+    val scope = rememberCoroutineScope()
+    val providers by remember { container.providers.observeProviders() }.collectAsStateWithLifecycle(emptyList())
+    val activeId by remember { container.providers.observeActiveId() }.collectAsStateWithLifecycle(null)
+    val provider = providers.firstOrNull { it.id == config.providerId.ifEmpty { activeId.orEmpty() } }
+    var models by remember { mutableStateOf(emptyList<CatalogModel>()) }
+    var loading by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var filter by remember { mutableStateOf("") }
+
+    SettingsSectionHeader("Fetch Models")
+    if (provider == null) {
+        MutedNote("Add a provider under API Providers to fetch its model list.")
+        return
+    }
+    MutedNote("Loads the model list from ${provider.name}. Tap one to fill the Model field above.")
+    SettingsButton(if (loading) "Fetching..." else if (models.isEmpty()) "Fetch models" else "Refresh models", enabled = !loading) {
+        loading = true
+        error = null
+        scope.launch {
+            runCatching {
+                ModelCatalog.fetch(container.endpoint.rawHttpClient(), provider.url, provider.apiType, container.providers.getKey(provider.id))
+            }.onSuccess { fetched ->
+                models = fetched
+                error = if (fetched.isEmpty()) "The provider returned no models." else null
+            }.onFailure { error = it.message ?: it.javaClass.simpleName }
+            loading = false
+        }
+    }
+    error?.let { Text(it, color = c.danger, fontSize = 13.sp) }
+    if (models.isEmpty()) return
+
+    Spacer(Modifier.size(16.dp))
+    SettingsTextField("Search", filter, "e.g. gpt-4") { filter = it }
+    val query = filter.trim()
+    val matches = if (query.isEmpty()) models else models.filter {
+        it.id.contains(query, ignoreCase = true) || it.name.contains(query, ignoreCase = true)
+    }
+    val shown = matches.take(MAX_CATALOG_ROWS)
+    val shape = RoundedCornerShape(Bucket.dimens.inputRadius)
+    shown.forEach { m ->
+        val selected = m.id == config.model
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(bottom = 6.dp)
+                .clip(shape)
+                .background(if (selected) c.accent else Color.Transparent)
+                .border(1.dp, if (selected) c.accent else c.borderPrimary, shape)
+                .pressable { onConfigChange(config.applyModelField(m.id)) }
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+        ) {
+            Text(
+                m.id,
+                color = if (selected) c.bgPrimary else c.textPrimary,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+            )
+            val meta = listOfNotNull(
+                m.name.takeIf { it.isNotEmpty() },
+                m.contextLength?.let { "$it context" },
+            ).joinToString(" · ")
+            if (meta.isNotEmpty()) {
+                Text(
+                    meta,
+                    color = if (selected) c.bgSecondary else c.textMuted,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+    if (matches.size > shown.size) {
+        MutedNote("Showing ${shown.size} of ${matches.size} models. Type to narrow the list.")
+    }
 }
 
 private fun urlPlaceholder(apiType: String): String = when (ApiType.from(apiType)) {
