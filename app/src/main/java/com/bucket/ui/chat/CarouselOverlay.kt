@@ -104,7 +104,10 @@ import com.bucket.chat.splitThinking
 import com.bucket.chat.visibleReplyText
 import com.bucket.data.chat.ChatMessage
 import com.bucket.data.chat.ReplyVariant
+import com.bucket.data.chat.SUMMARY_PREFIX
 import com.bucket.data.chat.VariantDeck
+import com.bucket.data.chat.isSummaryMessage
+import com.bucket.data.chat.summaryText
 import com.bucket.prompt.RegexEngine
 import com.bucket.prompt.RegexMode
 import com.bucket.prompt.RegexPlacement
@@ -319,6 +322,7 @@ private fun CarouselOverlayBody(
     val slop10 = with(density) { 10.dp.toPx() }
     val animMs = s.carouselAnimMs.toInt().coerceAtLeast(0)
     val isUser = message.role == "user"
+    val isSummary = message.isSummaryMessage
     val streamingThis = liveRun != null && liveRun.replaceMessageId == message.id
     val showCounter = !isUser && message.variants.isNotEmpty()
     val displayScripts by controller.container.regexScripts.observe().collectAsStateWithLifecycle(emptyList())
@@ -400,7 +404,7 @@ private fun CarouselOverlayBody(
 
     fun startEdit() {
         val item = items.getOrNull(cIndex) ?: return
-        editDraft = item.content
+        editDraft = if (isSummary) item.content.removePrefix(SUMMARY_PREFIX).trimStart() else item.content
         editing = true
     }
 
@@ -449,7 +453,8 @@ private fun CarouselOverlayBody(
 
     fun copyLive() {
         scope.launch {
-            clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("message", message.content)))
+            val text = if (isSummary) message.summaryText() else message.content
+            clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("message", text)))
         }
     }
 
@@ -676,8 +681,8 @@ private fun CarouselOverlayBody(
                     val item = items[i]
                     val isLive = item.id == VariantDeck.LIVE_KEY
                     val liveStreaming = isLive && streamingThis
-                    val itemShownContent = remember(item.content, displayScripts, depth, isUser) {
-                        displayed(item.content)
+                    val itemShownContent = remember(item.content, displayScripts, depth, isUser, isSummary) {
+                        if (isSummary) item.content.removePrefix(SUMMARY_PREFIX).trimStart() else displayed(item.content)
                     }
                     val liveRaw = if (liveStreaming) liveRun.content else ""
                     val liveShown = remember(liveRaw, displayScripts, depth, isUser) {
@@ -708,6 +713,7 @@ private fun CarouselOverlayBody(
                             onInitialPull = { h -> applyInitialPull(h) },
                             counter = if (showCounter) "${i + 1}/$count" else null,
                             isUser = isUser,
+                            isSummary = isSummary,
                             editing = editing && i == cIndex,
                             editDraft = editDraft,
                             onEditDraft = { editDraft = it },
@@ -1005,6 +1011,7 @@ private fun CarouselCardLayer(
     onInitialPull: (Int) -> Unit,
     counter: String?,
     isUser: Boolean,
+    isSummary: Boolean,
     editing: Boolean,
     editDraft: String,
     onEditDraft: (String) -> Unit,
@@ -1071,6 +1078,7 @@ private fun CarouselCardLayer(
                     livePhase = livePhase,
                     counter = counter,
                     isUser = isUser,
+                    isSummary = isSummary,
                     editing = editing,
                     editDraft = editDraft,
                     controller = controller,
@@ -1141,6 +1149,7 @@ private fun CarouselCard(
     livePhase: String?,
     counter: String?,
     isUser: Boolean,
+    isSummary: Boolean,
     editing: Boolean,
     editDraft: String,
     controller: ChatController,
@@ -1192,7 +1201,7 @@ private fun CarouselCard(
         modifier
             .clip(shape)
             .background(if (isUser) c.userBubbleBg else c.bgSecondary)
-            .then(if (isUser) Modifier else Modifier.border(1.dp, c.borderPrimary, shape)),
+            .then(if (isUser) Modifier else Modifier.border(1.dp, if (isSummary) c.accent else c.borderPrimary, shape)),
     ) {
         Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
             if (editing) {
@@ -1216,6 +1225,16 @@ private fun CarouselCard(
                 when {
                     message.decryptFailed || item.cipher != null -> {
                         Text("[could not decrypt this message]", style = bodyStyle.copy(color = c.danger))
+                    }
+                    isSummary -> {
+                        Text("Summary", color = c.textMuted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                        if (displayContent.isNotBlank()) {
+                            Text(
+                                formatted(displayContent, s.forceItalic),
+                                style = bodyStyle.copy(color = c.textMuted),
+                                modifier = Modifier.padding(top = 4.dp),
+                            )
+                        }
                     }
                     showTyping -> {
                         if (livePhase == "rag" && cardRag == null) {

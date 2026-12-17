@@ -38,6 +38,7 @@ import com.bucket.AppContainer
 import com.bucket.chat.LocalNetwork
 import com.bucket.data.db.KvEntity
 import com.bucket.data.chat.ChatRepository.Companion.newId
+import com.bucket.data.chat.isSummaryMessage
 import com.bucket.data.home.HomeCharacter
 import com.bucket.data.home.HomeData
 import com.bucket.data.home.WELCOME_ID
@@ -329,7 +330,7 @@ fun App(container: AppContainer) {
             val sid = activeChat.sessionId
             val activeRun = sid?.let { runs[it] }
             val sending = activeRun != null || activeChat.isBusy()
-            val lastAssistantId = msgs.lastOrNull()?.takeIf { it.role == "assistant" }?.id
+            val lastAssistantId = msgs.lastOrNull()?.takeIf { it.role == "assistant" && !it.isSummaryMessage }?.id
             if (targetMsg != null) {
                 CarouselOverlay(
                     message = targetMsg,

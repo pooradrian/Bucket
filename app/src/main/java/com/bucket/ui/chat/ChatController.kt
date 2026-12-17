@@ -391,7 +391,9 @@ class ChatController(val container: AppContainer, val target: ChatTarget) {
     }) { VariantDeck.fresh(it, System.currentTimeMillis(), newId()) }
 
     fun freshEntry(msgId: String, onDone: (Boolean) -> Unit = {}) = mutate(msgId, onDone = onDone) { m ->
-        VariantDeck.fresh(m, System.currentTimeMillis(), newId())
+        VariantDeck.fresh(m, System.currentTimeMillis(), newId())?.let { fresh ->
+            if (m.isSummaryMessage) fresh.copy(content = "$SUMMARY_PREFIX ") else fresh
+        }
     }
 
     fun editEntry(msgId: String, deckIndex: Int, text: String, onDone: (Boolean) -> Unit = {}) {
@@ -400,7 +402,10 @@ class ChatController(val container: AppContainer, val target: ChatTarget) {
             onDone(false)
             return
         }
-        mutate(msgId, onDone = onDone) { VariantDeck.editAt(it, deckIndex, trimmed, System.currentTimeMillis()) }
+        mutate(msgId, onDone = onDone) { m ->
+            val content = if (m.isSummaryMessage) "$SUMMARY_PREFIX $trimmed" else trimmed
+            VariantDeck.editAt(m, deckIndex, content, System.currentTimeMillis())
+        }
     }
 
     fun deleteEntry(msgId: String, deckIndex: Int, onDone: (Boolean) -> Unit = {}) {

@@ -133,7 +133,7 @@ internal fun MessageRow(
     val isLive = live != null
     val isSummary = m.isSummaryMessage
     val carouselMode = s.messageEditMode != "inline"
-    val selected = !isLive && (isSummary || !carouselMode) && controller.selectedMessageId == m.id
+    val selected = !isLive && !carouselMode && controller.selectedMessageId == m.id
     val editing = !isLive && controller.editingMessageId == m.id
     var summaryExpanded by remember(m.id) { mutableStateOf(false) }
     val shape = bubbleShape(isUser)
@@ -216,9 +216,9 @@ internal fun MessageRow(
                     .combinedClickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
-                        onClick = { if (isSummary) summaryExpanded = !summaryExpanded else toggleSelect() },
+                        onClick = { if (isSummary && !carouselMode) summaryExpanded = !summaryExpanded else toggleSelect() },
                         onLongClick = {
-                            if (isSummary) {
+                            if (isSummary && !carouselMode) {
                                 if (!isLive && !editing) {
                                     controller.selectedMessageId = if (selected) null else m.id
                                 }
