@@ -2,8 +2,10 @@ package com.bucket.ui.settings
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
@@ -11,7 +13,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -21,8 +25,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bucket.AppContainer
 import com.bucket.data.library.LorebookSummary
@@ -60,6 +67,7 @@ private enum class SettingsPage(val title: String) {
     ProvidersList("API Providers"),
     ProvidersModel("Model & Sampling"),
     Notifications("Notifications"),
+    AppLock("Security"),
     Developer("Developer"),
 }
 
@@ -220,6 +228,21 @@ fun SettingsScreen(
                         CardTitle("Notifications")
                         CardSubtitle("Chat completion alerts")
                     }
+                    BucketCard(onClick = { stack = stack + SettingsPage.AppLock }) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.weight(1f)) { CardTitle("Security") }
+                            Text(
+                                "Experimental",
+                                color = Bucket.colors.accent,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier
+                                    .border(1.dp, Bucket.colors.borderPrimary, RoundedCornerShape(50))
+                                    .padding(horizontal = 8.dp, vertical = 3.dp),
+                            )
+                        }
+                        CardSubtitle("App lock: PIN, password, biometrics, and auto-lock")
+                    }
                     BucketCard(onClick = { stack = stack + SettingsPage.Developer }) {
                         CardTitle("Developer")
                         CardSubtitle("Activity logging and debugger")
@@ -250,6 +273,7 @@ fun SettingsScreen(
                         SettingsPage.ProvidersList -> ProvidersSettings(ProvidersSection.Providers, container, promptConfig, ::updatePrompt, onLocalUrlSaved)
                         SettingsPage.ProvidersModel -> ProvidersSettings(ProvidersSection.Model, container, promptConfig, ::updatePrompt, onLocalUrlSaved)
                         SettingsPage.Notifications -> NotificationsSettings(container, settings, ::applySettings)
+                        SettingsPage.AppLock -> AppLockSettings(container)
                         SettingsPage.Developer -> DeveloperSettings(container, settings, ::applySettings, onLegacyProbe, onOpenDebugger)
                         else -> Unit
                     }

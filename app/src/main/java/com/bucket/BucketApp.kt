@@ -24,6 +24,7 @@ import com.bucket.data.rag.LocalEmbeddings
 import com.bucket.data.rag.MemoryRepository
 import com.bucket.data.rag.ModelFiles
 import com.bucket.data.rag.Summarizer
+import com.bucket.data.security.AppLockManager
 import com.bucket.data.settings.SettingsStore
 import com.bucket.ui.theme.IconHelper
 import kotlinx.coroutines.CoroutineScope
@@ -86,6 +87,7 @@ class AppContainer(
     val memories = MemoryRepository(db, crypto, embedder, endpoint, attachments)
     val summarizer = Summarizer(chats, endpoint, attachments)
     val settingsStore = SettingsStore(db.kvDao(), onLog = { type, stats -> events.log(type, stats) })
+    val appLock = AppLockManager(appContext)
     val notifier = ReplyNotifier(appContext)
     val generation = GenerationEngine(
         appScope, chats, providers, prompts, regexScripts, endpoint, embedder, memories, summarizer,

@@ -2,7 +2,6 @@ package com.bucket
 
 import android.os.Bundle
 import android.os.SystemClock
-import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -19,15 +18,17 @@ import com.bucket.data.settings.AppSettings
 import com.bucket.ui.App
 import com.bucket.ui.SplashScreen
 import com.bucket.ui.StartupScreen
+import com.bucket.ui.security.AppLockHost
 import com.bucket.ui.crash.CrashBackupCleanupDialog
 import com.bucket.ui.crash.CrashPromptDialog
+import androidx.fragment.app.FragmentActivity
 import com.bucket.ui.theme.BucketTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
 
 private const val SPLASH_MIN_MS = 1500L
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
@@ -86,16 +87,24 @@ class MainActivity : ComponentActivity() {
                     SplashScreen(splashProgress, splashLabel)
                 } else {
                     when (val s = startup) {
-                        is Startup.Ready -> App(s.container)
-                        else -> StartupScreen(s)
-                    }
-                    CrashPromptDialog(crashReport, ready?.container) {
-                        crashReport = null
-                        CrashManager.clearPendingCrash(applicationContext.filesDir)
-                    }
-                    if (ready != null) {
-                        CrashBackupCleanupDialog(cleanupCount, ready.container.crashBackups) {
-                            ready.container.dismissCrashCleanup()
+                        is Startup.Ready -> AppLockHost(s.container, window) { locked ->
+                            App(s.container)
+                            if (!locked) {
+                                CrashPromptDialog(crashReport, s.container) {
+                                    crashReport = null
+                                    CrashManager.clearPendingCrash(applicationContext.filesDir)
+                                }
+                                CrashBackupCleanupDialog(cleanupCount, s.container.crashBackups) {
+                                    s.container.dismissCrashCleanup()
+                                }
+                            }
+                        }
+                        else -> {
+                            StartupScreen(s)
+                            CrashPromptDialog(crashReport, null) {
+                                crashReport = null
+                                CrashManager.clearPendingCrash(applicationContext.filesDir)
+                            }
                         }
                     }
                 }
