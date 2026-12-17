@@ -43,6 +43,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
@@ -105,9 +106,10 @@ class AppContainer(
             if (s.dynamicIcon) IconHelper.setLauncherIcon(appContext, s.themeMode)
         }
         appScope.launch {
-            generation.runs.map { it.isNotEmpty() }.distinctUntilChanged().filter { it }.collect {
-                GenerationService.start(appContext)
-            }
+            combine(generation.runs, generation.background) { runs, background -> runs.isNotEmpty() || background > 0 }
+                .distinctUntilChanged().filter { it }.collect {
+                    GenerationService.start(appContext)
+                }
         }
     }
 

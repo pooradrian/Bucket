@@ -20,6 +20,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
 class GenerationService : Service() {
@@ -33,7 +34,11 @@ class GenerationService : Service() {
         ServiceCompat.startForeground(
             this,
             NOTIFICATION_ID,
-            notification(engine?.runs?.value?.values?.firstOrNull()?.label, engine?.runs?.value?.size ?: 0),
+            notification(
+                engine?.runs?.value?.values?.firstOrNull()?.label,
+                engine?.runs?.value?.size ?: 0,
+                (engine?.background?.value ?: 0) > 0,
+            ),
             if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0,
         )
         if (intent?.action == ACTION_STOP) engine?.stopAll()
@@ -43,12 +48,14 @@ class GenerationService : Service() {
         }
         if (watcher == null) {
             watcher = scope.launch {
-                engine.runs.collect { runs ->
-                    if (runs.isEmpty()) {
+                combine(engine.runs, engine.background) { runs, background -> runs to background }.collect { (runs, background) ->
+                    if (runs.isEmpty() && background == 0) {
                         stopSelfNow()
                     } else {
-                        getSystemService(NotificationManager::class.java)
-                            .notify(NOTIFICATION_ID, notification(runs.values.first().label, runs.size))
+                        getSystemService(NotificationManager::class.java).notify(
+                            NOTIFICATION_ID,
+                            notification(runs.values.firstOrNull()?.label, runs.size, background > 0),
+                        )
                     }
                 }
             }
@@ -66,7 +73,7 @@ class GenerationService : Service() {
         super.onDestroy()
     }
 
-    private fun notification(label: String?, count: Int): Notification {
+    private fun notification(label: String?, count: Int, background: Boolean): Notification {
         ensureChannel(this)
         val open = PendingIntent.getActivity(
             this, 0,
@@ -81,6 +88,7 @@ class GenerationService : Service() {
         val title = when {
             count > 1 -> "Generating $count replies…"
             label != null -> "$label is replying…"
+            background -> "Finishing chat update…"
             else -> "Generating reply…"
         }
         return NotificationCompat.Builder(this, CHANNEL_ID)
@@ -90,7 +98,7 @@ class GenerationService : Service() {
             .setOnlyAlertOnce(true)
             .setSilent(true)
             .setContentIntent(open)
-            .addAction(0, "Stop", stop)
+            .apply { if (count > 0) addAction(0, "Stop", stop) }
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .build()
     }

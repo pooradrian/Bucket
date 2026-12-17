@@ -102,6 +102,8 @@ class GenerationEngine(
     val warnings: StateFlow<Map<String, List<String>>> = _warnings
     private val _summarizing = MutableStateFlow<Set<String>>(emptySet())
     val summarizing: StateFlow<Set<String>> = _summarizing
+    private val _background = MutableStateFlow(0)
+    val background: StateFlow<Int> = _background
     private val summarizingCounts = HashMap<String, Int>()
     private val jobs = HashMap<String, Job>()
     val lastRequests = ConcurrentHashMap<String, RetryRecord>()
@@ -155,6 +157,17 @@ class GenerationEngine(
             val next = ((summarizingCounts[sessionId] ?: 0) + if (active) 1 else -1).coerceAtLeast(0)
             if (next == 0) summarizingCounts.remove(sessionId) else summarizingCounts[sessionId] = next
             _summarizing.value = summarizingCounts.keys.toSet()
+        }
+    }
+
+    private fun launchBackground(block: suspend () -> Unit) {
+        _background.update { it + 1 }
+        scope.launch {
+            try {
+                block()
+            } finally {
+                _background.update { (it - 1).coerceAtLeast(0) }
+            }
         }
     }
 
@@ -353,7 +366,7 @@ class GenerationEngine(
             if (req.setLastReplyCharacter && members != null) chats.setLastReplyCharacterId(sessionId, req.character.id)
             onReplySaved()
 
-            scope.launch {
+            launchBackground {
                 if (req.summarize && getSummarizationConfig(config).enabled) {
                     var marked = false
                     try {

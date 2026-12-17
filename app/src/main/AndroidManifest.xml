@@ -55,7 +55,7 @@
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Finishes streaming an AI chat reply the user just requested while the app is in the background" />
+                android:value="Finishes an AI chat reply and its post-reply memory and summary updates while the app is in the background" />
         </service>
         <provider
             android:name="androidx.core.content.FileProvider"
