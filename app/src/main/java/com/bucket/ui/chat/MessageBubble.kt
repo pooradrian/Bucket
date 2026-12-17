@@ -79,7 +79,14 @@ import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.delay
 
-data class BubbleOrigin(val left: Float, val top: Float, val width: Float, val height: Float) {
+data class BubbleOrigin(
+    val left: Float,
+    val top: Float,
+    val width: Float,
+    val height: Float,
+    val viewportTop: Float? = null,
+    val viewportHeight: Float? = null,
+) {
     val centerX: Float get() = left + width / 2f
     val centerY: Float get() = top + height / 2f
 }

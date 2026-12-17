@@ -339,23 +339,35 @@ class ChatController(val container: AppContainer, val target: ChatTarget) {
         sessionId?.let(engine::dismissWarnings)
     }
 
-    private fun mutate(msgId: String, after: () -> Unit = {}, transform: (ChatMessage) -> ChatMessage?) {
+    private fun mutate(msgId: String, after: () -> Unit = {}, onDone: (Boolean) -> Unit = {}, transform: (ChatMessage) -> ChatMessage?) {
         val sid = sessionId
         if (sid == null) {
-            val g = draftGreeting?.takeIf { it.id == msgId } ?: return
-            transform(g)?.let {
-                draftGreeting = it
-                after()
+            val g = draftGreeting?.takeIf { it.id == msgId }
+            val next = g?.let(transform)
+            if (g == null || next == null) {
+                onDone(false)
+                return
             }
+            draftGreeting = next
+            after()
+            onDone(true)
             return
         }
-        if (engine.runs.value[sid]?.replaceMessageId == msgId) return
+        if (engine.runs.value[sid]?.replaceMessageId == msgId) {
+            onDone(false)
+            return
+        }
         scope.launch {
             writes.withLock {
-                val m = chats.message(msgId) ?: return@withLock
-                val next = transform(m) ?: return@withLock
+                val m = chats.message(msgId)
+                val next = m?.let(transform)
+                if (m == null || next == null) {
+                    onDone(false)
+                    return@withLock
+                }
                 chats.updateReply(sid, next)
                 after()
+                onDone(true)
             }
         }
     }
@@ -368,9 +380,8 @@ class ChatController(val container: AppContainer, val target: ChatTarget) {
 
     fun fork(msgId: String) = mutate(msgId) { VariantDeck.fork(it, System.currentTimeMillis(), newId(), newId()) }
 
-    fun forkEntry(msgId: String, deckIndex: Int) = mutate(msgId) { m ->
-        val promoted = VariantDeck.switchTo(m, deckIndex, newId()) ?: m
-        VariantDeck.fork(promoted, System.currentTimeMillis(), newId(), newId())
+    fun forkEntry(msgId: String, deckIndex: Int, onDone: (Boolean) -> Unit = {}) = mutate(msgId, onDone = onDone) { m ->
+        VariantDeck.forkAt(m, deckIndex, System.currentTimeMillis(), newId(), newId())
     }
 
     fun fresh(msgId: String) = mutate(msgId, after = {
@@ -379,25 +390,31 @@ class ChatController(val container: AppContainer, val target: ChatTarget) {
         editingText = ""
     }) { VariantDeck.fresh(it, System.currentTimeMillis(), newId()) }
 
-    fun freshEntry(msgId: String, deckIndex: Int) = mutate(msgId) { m ->
-        val promoted = VariantDeck.switchTo(m, deckIndex, newId()) ?: m
-        VariantDeck.fresh(promoted, System.currentTimeMillis(), newId())
+    fun freshEntry(msgId: String, onDone: (Boolean) -> Unit = {}) = mutate(msgId, onDone = onDone) { m ->
+        VariantDeck.fresh(m, System.currentTimeMillis(), newId())
     }
 
-    fun editEntry(msgId: String, deckIndex: Int, text: String) {
+    fun editEntry(msgId: String, deckIndex: Int, text: String, onDone: (Boolean) -> Unit = {}) {
         val trimmed = text.trim()
-        if (trimmed.isEmpty()) return
-        mutate(msgId) { VariantDeck.editAt(it, deckIndex, trimmed, System.currentTimeMillis()) }
-    }
-
-    fun deleteEntry(msgId: String, deckIndex: Int) {
-        val m = displayed.firstOrNull { it.id == msgId } ?: return
-        if (m.variants.isEmpty()) {
-            carouselMessageId = null
-            deleteWholeMessage(m)
+        if (trimmed.isEmpty()) {
+            onDone(false)
             return
         }
-        mutate(msgId) { VariantDeck.deleteAt(it, deckIndex) }
+        mutate(msgId, onDone = onDone) { VariantDeck.editAt(it, deckIndex, trimmed, System.currentTimeMillis()) }
+    }
+
+    fun deleteEntry(msgId: String, deckIndex: Int, onDone: (Boolean) -> Unit = {}) {
+        val m = displayed.firstOrNull { it.id == msgId }
+        if (m == null) {
+            onDone(false)
+            return
+        }
+        if (m.variants.isEmpty()) {
+            deleteWholeMessage(m)
+            onDone(true)
+            return
+        }
+        mutate(msgId, onDone = onDone) { VariantDeck.deleteAt(it, deckIndex) }
     }
 
     fun deleteWholeMessage(m: ChatMessage) {

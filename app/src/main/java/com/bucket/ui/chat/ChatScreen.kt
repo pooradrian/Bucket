@@ -44,6 +44,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalDensity
@@ -122,6 +123,7 @@ fun ChatScreen(
     var inputBarHeight by remember { mutableStateOf(64.dp) }
     val expandedThoughts = remember { mutableStateMapOf<String, Boolean>() }
     val bubbleOrigins = remember { mutableStateMapOf<String, BubbleOrigin>() }
+    var viewportOrigin by remember { mutableStateOf<Pair<Float, Float>?>(null) }
     val qcs = controller.quickCharacters
     val selectedQc = controller.selectedQc
     val sending = run != null || controller.isBusy()
@@ -267,7 +269,18 @@ fun ChatScreen(
         Column(Modifier.fillMaxSize().background(c.bgPrimary)) {
             ChatHeader(controller, onHistory = { controller.historyOpen = true })
 
-            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            BoxWithConstraints(
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .onGloballyPositioned { coords ->
+                        if (coords.isAttached && coords.size.height > 0) {
+                            val p = coords.positionInRoot()
+                            val next = p.y to coords.size.height.toFloat()
+                            if (viewportOrigin != next) viewportOrigin = next
+                        }
+                    },
+            ) {
                 val bubbleMax = (maxWidth - 32.dp) * d.bubbleMaxWidthFraction
                 if (rows.isEmpty() && controller.loaded) {
                     EmptyState(controller.title, group)
@@ -314,7 +327,16 @@ fun ChatScreen(
                                             onOpenAttachment = { idx -> controller.viewerTarget = m.id to idx },
                                             hidden = controller.carouselMessageId == m.id && controller.carouselReady,
                                             onMeasureBubble = { bubbleOrigins[m.id] = it },
-                                            onOpenCarousel = { controller.openCarousel(m.id, bubbleOrigins[m.id]) },
+                                            onOpenCarousel = {
+                                                val vp = viewportOrigin
+                                                controller.openCarousel(
+                                                    m.id,
+                                                    bubbleOrigins[m.id]?.copy(
+                                                        viewportTop = vp?.first,
+                                                        viewportHeight = vp?.second,
+                                                    ),
+                                                )
+                                            },
                                             maxWidth = bubbleMax,
                                         )
                                     }

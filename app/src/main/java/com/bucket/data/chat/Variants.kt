@@ -76,14 +76,14 @@ object VariantCodec {
  * Every per-reply field follows the promoted entry: a variant without characterId is the main character's.
  */
 object VariantDeck {
-    private const val LIVE = "\u0000live"
+    const val LIVE_KEY = "\u0000live"
 
     fun liveEntry(m: ChatMessage, id: String) =
         ReplyVariant(id, m.content, m.timestamp, m.characterId, m.speakerName, m.thinkingMs)
 
-    fun deck(m: ChatMessage): List<ReplyVariant> = (m.variants + liveEntry(m, LIVE)).sortedBy { it.timestamp }
+    fun deck(m: ChatMessage): List<ReplyVariant> = (m.variants + liveEntry(m, LIVE_KEY)).sortedBy { it.timestamp }
 
-    fun livePos(m: ChatMessage): Int = deck(m).indexOfFirst { it.id == LIVE }
+    fun livePos(m: ChatMessage): Int = deck(m).indexOfFirst { it.id == LIVE_KEY }
 
     fun size(m: ChatMessage) = m.variants.size + 1
 
@@ -102,7 +102,7 @@ object VariantDeck {
         if (!usable(m)) return null
         val d = deck(m)
         val chosen = d.getOrNull(deckIndex) ?: return null
-        if (chosen.id == LIVE || chosen.cipher != null) return null
+        if (chosen.id == LIVE_KEY || chosen.cipher != null) return null
         val vi = m.variants.indexOfFirst { it.id == chosen.id }
         val next = m.variants.toMutableList().also { it[vi] = liveEntry(m, newId) }
         return promote(m, chosen, next)
@@ -114,8 +114,8 @@ object VariantDeck {
     fun deleteLive(m: ChatMessage): ChatMessage? {
         if (m.variants.isEmpty()) return null
         val d = deck(m)
-        val pos = d.indexOfFirst { it.id == LIVE }
-        val remaining = d.filter { it.id != LIVE }
+        val pos = d.indexOfFirst { it.id == LIVE_KEY }
+        val remaining = d.filter { it.id != LIVE_KEY }
         val promoted = remaining[minOf(pos, remaining.size - 1)]
         if (promoted.cipher != null) return null
         return promote(m, promoted, m.variants.filter { it.id != promoted.id })
@@ -124,25 +124,30 @@ object VariantDeck {
     /** Null when deleting the sole remaining entry (caller deletes the message). */
     fun deleteAt(m: ChatMessage, deckIndex: Int): ChatMessage? {
         val chosen = deck(m).getOrNull(deckIndex) ?: return null
-        if (chosen.id == LIVE) return deleteLive(m)
+        if (chosen.id == LIVE_KEY) return deleteLive(m)
         return m.copy(variants = m.variants.filter { it.id != chosen.id })
     }
 
     fun editAt(m: ChatMessage, deckIndex: Int, text: String, now: Long): ChatMessage {
         val chosen = deck(m).getOrNull(deckIndex) ?: return m
-        if (chosen.id == LIVE) return editLive(m, text, now)
+        if (chosen.id == LIVE_KEY) return editLive(m, text, now)
         return m.copy(
             variants = m.variants.map { v ->
-                if (v.id == chosen.id) v.copy(content = text, thinkingMs = null) else v
+                if (v.id == chosen.id) v.copy(content = text, timestamp = now, thinkingMs = null) else v
             },
         )
     }
 
-    fun fork(m: ChatMessage, now: Long, archivedId: String, forkId: String): ChatMessage? {
+    fun forkAt(m: ChatMessage, deckIndex: Int, now: Long, archivedId: String, forkId: String): ChatMessage? {
         if (!usable(m)) return null
-        val copy = liveEntry(m, forkId).copy(timestamp = now)
+        val src = deck(m).getOrNull(deckIndex) ?: return null
+        if (src.cipher != null) return null
+        val copy = if (src.id == LIVE_KEY) liveEntry(m, forkId).copy(timestamp = now) else src.copy(id = forkId, timestamp = now)
         return promote(m, copy, m.variants + liveEntry(m, archivedId))
     }
+
+    fun fork(m: ChatMessage, now: Long, archivedId: String, forkId: String): ChatMessage? =
+        forkAt(m, livePos(m), now, archivedId, forkId)
 
     fun fresh(m: ChatMessage, now: Long, archivedId: String): ChatMessage? {
         if (!usable(m)) return null

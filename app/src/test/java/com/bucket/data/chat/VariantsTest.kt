@@ -101,17 +101,32 @@ class VariantsTest {
         assertNull(e.thinkingMs)
     }
 
+    @Test fun forkAtCopiesChosenEntryToLiveAndArchivesOldLive() {
+        val m = msg("live", 20, ReplyVariant("v1", "a", 10, characterId = "qc", speakerName = "N", thinkingMs = 500))
+        val f = VariantDeck.forkAt(m, 0, 99, "arch", "fork")!!
+        assertEquals("a", f.content)
+        assertEquals(99, f.timestamp)
+        assertEquals("qc", f.characterId)
+        assertEquals("N", f.speakerName)
+        assertEquals(500L, f.thinkingMs)
+        assertEquals(listOf("a", "live", "a"), VariantDeck.deck(f).map { it.content })
+        assertEquals(listOf("v1", "arch"), f.variants.map { it.id })
+
+        val cipher = msg("a", 10, ReplyVariant("v", "", 20, cipher = "zz"))
+        assertNull(VariantDeck.forkAt(cipher, 1, 99, "arch", "fork"))
+    }
+
     @Test fun deleteAtAndEditAtModifyTargetSlot() {
         val m = msg("b", 20, ReplyVariant("v1", "a", 10), ReplyVariant("v3", "c", 30))
         val edited = VariantDeck.editAt(m, 0, "a2", 99)
-        assertEquals(listOf("a2", "b", "c"), VariantDeck.deck(edited).map { it.content })
-        assertEquals(1, VariantDeck.livePos(edited))
+        assertEquals(listOf("b", "c", "a2"), VariantDeck.deck(edited).map { it.content })
+        assertEquals(0, VariantDeck.livePos(edited))
 
         val deletedVariant = VariantDeck.deleteAt(edited, 2)!!
-        assertEquals(listOf("a2", "b"), VariantDeck.deck(deletedVariant).map { it.content })
+        assertEquals(listOf("b", "c"), VariantDeck.deck(deletedVariant).map { it.content })
 
-        val deletedLive = VariantDeck.deleteAt(deletedVariant, 1)!!
-        assertEquals("a2", deletedLive.content)
+        val deletedLive = VariantDeck.deleteAt(deletedVariant, 0)!!
+        assertEquals("c", deletedLive.content)
         assertNull(VariantDeck.deleteAt(deletedLive, 0))
     }
 
