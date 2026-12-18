@@ -49,9 +49,7 @@ class GenerationService : Service() {
         if (watcher == null) {
             watcher = scope.launch {
                 combine(engine.runs, engine.background) { runs, background -> runs to background }.collect { (runs, background) ->
-                    if (runs.isEmpty() && background == 0) {
-                        stopSelfNow()
-                    } else {
+                    if (runs.isNotEmpty() || background > 0) {
                         getSystemService(NotificationManager::class.java).notify(
                             NOTIFICATION_ID,
                             notification(runs.values.firstOrNull()?.label, runs.size, background > 0),
@@ -69,6 +67,7 @@ class GenerationService : Service() {
     }
 
     override fun onDestroy() {
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         scope.cancel()
         super.onDestroy()
     }
@@ -110,6 +109,11 @@ class GenerationService : Service() {
 
         fun start(context: Context) {
             ContextCompat.startForegroundService(context, Intent(context, GenerationService::class.java))
+        }
+
+        fun stop(context: Context) {
+            context.stopService(Intent(context, GenerationService::class.java))
+            context.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
         }
 
         private fun ensureChannel(context: Context) {

@@ -29,7 +29,6 @@ import com.bucket.data.settings.SettingsStore
 import com.bucket.ui.theme.IconHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
 import com.bucket.data.crypto.DbKeyStore
 import com.bucket.data.crypto.FieldCrypto
@@ -107,10 +106,10 @@ class AppContainer(
             val s = settingsStore.load()
             if (s.dynamicIcon) IconHelper.setLauncherIcon(appContext, s.themeMode)
         }
-        appScope.launch {
+        appScope.launch(Dispatchers.Main.immediate) {
             combine(generation.runs, generation.background) { runs, background -> runs.isNotEmpty() || background > 0 }
-                .distinctUntilChanged().filter { it }.collect {
-                    GenerationService.start(appContext)
+                .distinctUntilChanged().collect { active ->
+                    if (active) GenerationService.start(appContext) else GenerationService.stop(appContext)
                 }
         }
     }
