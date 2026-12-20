@@ -34,7 +34,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -42,6 +44,7 @@ import kotlinx.coroutines.withContext
 
 data class GenerationRun(
     val sessionId: String,
+    val messageId: String,
     val characterId: String,
     val label: String,
     val icon: String,
@@ -100,6 +103,8 @@ class GenerationEngine(
     val errors: StateFlow<Map<String, String>> = _errors
     private val _warnings = MutableStateFlow<Map<String, List<String>>>(emptyMap())
     val warnings: StateFlow<Map<String, List<String>>> = _warnings
+    private val _saved = MutableSharedFlow<Pair<String, ChatMessage>>(extraBufferCapacity = 8)
+    val saved: SharedFlow<Pair<String, ChatMessage>> = _saved
     private val _summarizing = MutableStateFlow<Set<String>>(emptySet())
     val summarizing: StateFlow<Set<String>> = _summarizing
     private val _background = MutableStateFlow(0)
@@ -114,8 +119,10 @@ class GenerationEngine(
     fun start(req: GenerationRequest): Boolean {
         synchronized(jobs) {
             if (jobs.containsKey(req.sessionId)) return false
+            val messageId = req.replaceMessageId ?: ChatRepository.newId()
             val run = GenerationRun(
                 sessionId = req.sessionId,
+                messageId = messageId,
                 characterId = req.character.id,
                 label = req.qc?.takeIf { req.members == null }?.name ?: req.character.name,
                 icon = req.qc?.takeIf { req.members == null }?.icon ?: req.character.icon,
@@ -126,7 +133,7 @@ class GenerationEngine(
             _errors.update { it - req.sessionId }
             _warnings.update { it - req.sessionId }
             lastErrorRequests.remove(req.sessionId)
-            jobs[req.sessionId] = scope.launch { run(req) }
+            jobs[req.sessionId] = scope.launch { run(req, messageId) }
             return true
         }
     }
@@ -171,7 +178,7 @@ class GenerationEngine(
         }
     }
 
-    private suspend fun run(req: GenerationRequest) {
+    private suspend fun run(req: GenerationRequest, messageId: String) {
         val sessionId = req.sessionId
         val raw = StringBuilder()
         var thinkingMs: Long? = null
@@ -216,11 +223,14 @@ class GenerationEngine(
             val now = System.currentTimeMillis()
             val replaceId = req.replaceMessageId
             if (replaceId != null) {
-                val m = ChatMessage(replaceId, "assistant", content, now, thinking, replyCharId, "", req.existingVariants)
+                val m = ChatMessage(replaceId, "assistant", content, now, thinking, replyCharId, "", req.existingVariants, rag = ragInfo)
                 chats.updateReply(sessionId, m, requestInfo, now)
+                _saved.tryEmit(sessionId to m)
                 return replaceId
             }
-            return chats.appendMessage(sessionId, "assistant", content, now, requestInfo, thinking, replyCharId)
+            chats.appendMessage(sessionId, "assistant", content, now, requestInfo, thinking, replyCharId, id = messageId)
+            _saved.tryEmit(sessionId to ChatMessage(messageId, "assistant", content, now, thinking, replyCharId, "", rag = ragInfo))
+            return messageId
         }
 
         fun updateRun(transform: (GenerationRun) -> GenerationRun) {

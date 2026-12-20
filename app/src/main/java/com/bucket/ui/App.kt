@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -346,7 +347,7 @@ fun App(container: AppContainer) {
                     onClose = activeChat::closeCarousel,
                 )
             } else {
-                activeChat.closeCarousel()
+                SideEffect { activeChat.closeCarousel() }
             }
         }
         when (val gs = groupSheet) {

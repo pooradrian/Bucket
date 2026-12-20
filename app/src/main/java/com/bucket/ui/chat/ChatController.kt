@@ -64,6 +64,7 @@ class ChatController(val container: AppContainer, val target: ChatTarget) {
     var sessionId by mutableStateOf<String?>(null)
         private set
     private var messages by mutableStateOf<List<ChatMessage>>(emptyList())
+    private var pendingSaved by mutableStateOf<Pair<String, ChatMessage>?>(null)
 
     /** The greeting of a session that isn't saved yet; a session row is only written once it has content. */
     private var draftGreeting by mutableStateOf<ChatMessage?>(null)
@@ -135,7 +136,21 @@ class ChatController(val container: AppContainer, val target: ChatTarget) {
         scope.launch {
             snapshotFlow { sessionId }
                 .flatMapLatest { id -> if (id == null) flowOf(emptyList()) else chats.observeMessages(id) }
-                .collect { messages = it }
+                .collect { list ->
+                    messages = list
+                    val pending = pendingSaved
+                    if (pending != null && pending.first == sessionId && list.any { it.id == pending.second.id && it.content == pending.second.content }) {
+                        pendingSaved = null
+                    }
+                }
+        }
+        scope.launch {
+            engine.saved.collect { (sid, msg) ->
+                if (sid == sessionId) {
+                    val caughtUp = messages.any { it.id == msg.id && it.content == msg.content }
+                    pendingSaved = if (caughtUp) null else sid to msg
+                }
+            }
         }
         if (!isGroup) {
             scope.launch {
@@ -168,7 +183,28 @@ class ChatController(val container: AppContainer, val target: ChatTarget) {
     }
 
     val displayed: List<ChatMessage>
-        get() = if (sessionId == null) listOfNotNull(draftGreeting) else messages
+        get() {
+            val list = if (sessionId == null) listOfNotNull(draftGreeting) else messages
+            val saved = pendingSaved?.takeIf { it.first == sessionId }?.second ?: return list
+            val idx = list.indexOfFirst { it.id == saved.id }
+            return if (idx < 0) {
+                list + saved
+            } else {
+                val base = list[idx]
+                if (base.content == saved.content) list
+                else list.toMutableList().also {
+                    it[idx] = base.copy(
+                        content = saved.content,
+                        timestamp = saved.timestamp,
+                        thinkingMs = saved.thinkingMs,
+                        characterId = saved.characterId,
+                        speakerName = saved.speakerName,
+                        variants = saved.variants,
+                        rag = saved.rag,
+                    )
+                }
+            }
+        }
 
     val contextUsage: Double
         get() = cutoff?.let { (mode, amount) -> PromptEngine.historyUsageRatio(PromptEngine.prepareHistory(displayed.promptVisibleMessages().map { it.toPrompt() }, stripThinking), mode, amount) } ?: 0.0

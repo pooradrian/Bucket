@@ -27,6 +27,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -78,14 +79,6 @@ private sealed interface Row {
 
     data class Message(val m: ChatMessage, val live: GenerationRun?) : Row {
         override val key get() = m.id
-    }
-
-    data class Live(val run: GenerationRun) : Row {
-        override val key get() = "__streaming__"
-    }
-
-    data object Typing : Row {
-        override val key get() = "__typing__"
     }
 
     data class Error(val text: String) : Row {
@@ -154,9 +147,10 @@ fun ChatScreen(
 
     val rows: List<Row> = buildList {
         error?.let { add(Row.Error(it)) }
-        val replaceId = run?.replaceMessageId
-        if (run != null && replaceId == null) add(if (run.content.isEmpty()) Row.Typing else Row.Live(run))
-        messages.asReversed().forEach { add(Row.Message(it, run?.takeIf { _ -> it.id == replaceId })) }
+        run?.takeIf { it.replaceMessageId == null && messages.none { m -> m.id == it.messageId } }?.let { r ->
+            add(Row.Message(ChatMessage(r.messageId, "assistant", "", 0L, characterId = r.characterId), r))
+        }
+        messages.asReversed().forEach { add(Row.Message(it, run?.takeIf { r -> it.id == r.messageId })) }
     }
     val lastAssistantId = messages.lastOrNull()?.takeIf { it.role == "assistant" && !it.isSummaryMessage }?.id
 
@@ -311,7 +305,7 @@ fun ChatScreen(
                                             displayContent = shown,
                                             live = live,
                                             rag = live?.rag ?: m.rag,
-                                            speaker = if (m.isSummaryMessage) null else speakerOf(m, null),
+                                            speaker = if (m.isSummaryMessage) null else if (m.timestamp == 0L && live != null) speakerOf(null, live) else speakerOf(m, null),
                                             summaryDetail = summaryDetails[m.id],
                                             isLastAssistant = m.id == lastAssistantId,
                                             sending = sending,
@@ -341,27 +335,6 @@ fun ChatScreen(
                                         )
                                     }
                                 }
-                                is Row.Live -> {
-                                    val shown = remember(row.run.content, displayScripts) {
-                                        RegexEngine.apply(row.run.content, displayScripts, RegexPlacement.AiOutput, 0, RegexMode.Display)
-                                    }
-                                    MessageRow(
-                                        m = ChatMessage("__streaming__", "assistant", row.run.content, 0, row.run.thinkingMs, rag = row.run.rag),
-                                        displayContent = shown,
-                                        live = row.run,
-                                        rag = row.run.rag,
-                                        speaker = speakerOf(null, row.run),
-                                        isLastAssistant = false,
-                                        sending = true,
-                                        controller = controller,
-                                        expanded = expandedThoughts["__live__"] == true,
-                                        onToggle = { expandedThoughts["__live__"] = expandedThoughts["__live__"] != true },
-                                        onCopy = {},
-                                        onRegenerate = {},
-                                        maxWidth = bubbleMax,
-                                    )
-                                }
-                                Row.Typing -> TypingBubble(run)
                                 is Row.Error -> ErrorBubble(
                                     text = row.text,
                                     maxWidth = bubbleMax,
@@ -514,7 +487,7 @@ fun ChatScreen(
                         onClose = { controller.viewerTarget = null },
                     )
                 } else {
-                    controller.viewerTarget = null
+                    SideEffect { controller.viewerTarget = null }
                 }
             }
             errorDetailsJson?.let { raw ->
