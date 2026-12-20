@@ -146,7 +146,7 @@ fun ChatScreen(
     }
 
     val rows: List<Row> = buildList {
-        error?.let { add(Row.Error(it)) }
+        if (controller.carouselMessageId == null) error?.let { add(Row.Error(it)) }
         run?.takeIf { it.replaceMessageId == null && messages.none { m -> m.id == it.messageId } }?.let { r ->
             add(Row.Message(ChatMessage(r.messageId, "assistant", "", 0L, characterId = r.characterId), r))
         }

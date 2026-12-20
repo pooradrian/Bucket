@@ -265,9 +265,11 @@ internal fun CarouselOverlay(
     isLastAssistant: Boolean,
     sending: Boolean,
     controller: ChatController,
+    error: String? = null,
     depth: Int = 0,
     origin: BubbleOrigin? = null,
     onReady: () -> Unit = {},
+    onRetry: () -> Unit,
     onRegenerate: () -> Unit,
     onOpenAttachment: ((Int) -> Unit)? = null,
     onClose: () -> Unit,
@@ -279,9 +281,11 @@ internal fun CarouselOverlay(
             isLastAssistant = isLastAssistant,
             sending = sending,
             controller = controller,
+            error = error,
             depth = depth,
             origin = origin,
             onReady = onReady,
+            onRetry = onRetry,
             onRegenerate = onRegenerate,
             onOpenAttachment = onOpenAttachment,
             onClose = onClose,
@@ -296,9 +300,11 @@ private fun CarouselOverlayBody(
     isLastAssistant: Boolean,
     sending: Boolean,
     controller: ChatController,
+    error: String?,
     depth: Int,
     origin: BubbleOrigin?,
     onReady: () -> Unit,
+    onRetry: () -> Unit,
     onRegenerate: () -> Unit,
     onOpenAttachment: ((Int) -> Unit)?,
     onClose: () -> Unit,
@@ -347,6 +353,7 @@ private fun CarouselOverlayBody(
     var editDraft by remember { mutableStateOf("") }
     var armed by remember { mutableStateOf<ArmedDelete?>(null) }
     var jsonOpen by remember { mutableStateOf(false) }
+    var errorDetailsJson by remember { mutableStateOf<String?>(null) }
     var belowActions by remember { mutableStateOf(false) }
     var dragging by remember { mutableStateOf(false) }
     val cardHeights = remember { mutableStateMapOf<String, Int>() }
@@ -773,6 +780,25 @@ private fun CarouselOverlayBody(
             )
         }
 
+        if (error != null) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.TopCenter)
+                    .padding(top = 80.dp, start = 24.dp, end = 24.dp)
+                    .graphicsLayer { alpha = enter.value },
+            ) {
+                ErrorBubble(
+                    text = error,
+                    maxWidth = with(density) { standardMaxW.toDp() },
+                    onRetry = onRetry,
+                    onDetails = controller.lastErrorRequest?.let { json -> { errorDetailsJson = json } },
+                    onDismiss = controller::dismissError,
+                    centered = true,
+                )
+            }
+        }
+
         if (overflows && !editing) {
             Box(
                 Modifier
@@ -911,6 +937,10 @@ private fun CarouselOverlayBody(
                 }
             }
         }
+    }
+
+    errorDetailsJson?.let { raw ->
+        RequestJsonDialog(raw) { errorDetailsJson = null }
     }
 
     if (jsonOpen && message.hasRequestInfo) {

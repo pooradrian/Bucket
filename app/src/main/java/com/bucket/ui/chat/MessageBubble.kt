@@ -549,11 +549,14 @@ internal fun WarningBubble(lines: List<String>, maxWidth: Dp, onDismiss: () -> U
 }
 
 @Composable
-internal fun ErrorBubble(text: String, maxWidth: Dp, onRetry: () -> Unit, onDetails: (() -> Unit)? = null, onDismiss: () -> Unit) {
+internal fun ErrorBubble(text: String, maxWidth: Dp, onRetry: () -> Unit, onDetails: (() -> Unit)? = null, onDismiss: () -> Unit, centered: Boolean = false) {
     val c = Bucket.colors
     val d = Bucket.dimens
     val shape = bubbleShape(false)
-    Box(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+    Box(
+        Modifier.fillMaxWidth().padding(bottom = 8.dp),
+        contentAlignment = if (centered) Alignment.TopCenter else Alignment.TopStart,
+    ) {
         Column(
             Modifier
                 .widthIn(max = maxWidth)
