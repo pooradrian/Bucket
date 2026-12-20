@@ -41,8 +41,13 @@ class GenerationService : Service() {
             ),
             if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0,
         )
+        running = true
         if (intent?.action == ACTION_STOP) engine?.stopAll()
         if (engine == null) {
+            stopSelfNow()
+            return START_NOT_STICKY
+        }
+        if (!wantRunning) {
             stopSelfNow()
             return START_NOT_STICKY
         }
@@ -67,6 +72,7 @@ class GenerationService : Service() {
     }
 
     override fun onDestroy() {
+        running = false
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         scope.cancel()
         super.onDestroy()
@@ -106,14 +112,18 @@ class GenerationService : Service() {
         private const val CHANNEL_ID = "generation"
         private const val NOTIFICATION_ID = 1001
         private const val ACTION_STOP = "com.bucket.action.STOP_GENERATION"
+        @Volatile private var running = false
+        @Volatile private var wantRunning = false
 
         fun start(context: Context) {
+            wantRunning = true
             ContextCompat.startForegroundService(context, Intent(context, GenerationService::class.java))
         }
 
         fun stop(context: Context) {
-            context.stopService(Intent(context, GenerationService::class.java))
+            wantRunning = false
             context.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
+            if (running) context.stopService(Intent(context, GenerationService::class.java))
         }
 
         private fun ensureChannel(context: Context) {
