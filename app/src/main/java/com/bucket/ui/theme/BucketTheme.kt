@@ -2,8 +2,12 @@ package com.bucket.ui.theme
 
 import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.foundation.text.selection.TextSelectionColors
+import android.os.Build
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -11,6 +15,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -98,24 +103,50 @@ object Bucket {
     val settings: AppSettings @Composable get() = LocalAppSettings.current
 }
 
+private fun ColorScheme.toBucketColors(isDark: Boolean) = BucketColors(
+    bgPrimary = background,
+    bgSecondary = surfaceVariant,
+    bgPill = surfaceVariant,
+    borderPrimary = outlineVariant,
+    textPrimary = onBackground,
+    textSecondary = onSurfaceVariant,
+    textMuted = outline,
+    accent = primary,
+    userBubbleBg = primaryContainer,
+    danger = error,
+    isDark = isDark,
+)
+
 @Composable
 fun BucketTheme(settings: AppSettings, content: @Composable () -> Unit) {
-    val colors = remember(settings) { settings.toColors() }
+    val context = LocalContext.current
+    val customColors = remember(settings) { settings.toColors() }
     val dimens = remember(settings) { settings.toDimens() }
-    val scheme = if (colors.isDark) {
-        darkColorScheme(
-            primary = colors.accent, onPrimary = colors.bgPrimary, background = colors.bgPrimary,
-            onBackground = colors.textPrimary, surface = colors.bgPrimary, onSurface = colors.textPrimary,
-            surfaceVariant = colors.bgSecondary, onSurfaceVariant = colors.textSecondary,
-            outline = colors.borderPrimary, error = colors.danger,
-        )
-    } else {
-        lightColorScheme(
-            primary = colors.accent, onPrimary = colors.bgPrimary, background = colors.bgPrimary,
-            onBackground = colors.textPrimary, surface = colors.bgPrimary, onSurface = colors.textPrimary,
-            surfaceVariant = colors.bgSecondary, onSurfaceVariant = colors.textSecondary,
-            outline = colors.borderPrimary, error = colors.danger,
-        )
+    val material3 = settings.material3Theme
+    val scheme = remember(material3, settings.themeMode, customColors) {
+        when {
+            material3 -> {
+                val dark = settings.themeMode != "light"
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+                } else if (dark) darkColorScheme() else lightColorScheme()
+            }
+            customColors.isDark -> darkColorScheme(
+                primary = customColors.accent, onPrimary = customColors.bgPrimary, background = customColors.bgPrimary,
+                onBackground = customColors.textPrimary, surface = customColors.bgPrimary, onSurface = customColors.textPrimary,
+                surfaceVariant = customColors.bgSecondary, onSurfaceVariant = customColors.textSecondary,
+                outline = customColors.borderPrimary, error = customColors.danger,
+            )
+            else -> lightColorScheme(
+                primary = customColors.accent, onPrimary = customColors.bgPrimary, background = customColors.bgPrimary,
+                onBackground = customColors.textPrimary, surface = customColors.bgPrimary, onSurface = customColors.textPrimary,
+                surfaceVariant = customColors.bgSecondary, onSurfaceVariant = customColors.textSecondary,
+                outline = customColors.borderPrimary, error = customColors.danger,
+            )
+        }
+    }
+    val colors = remember(material3, scheme, customColors) {
+        if (material3) scheme.toBucketColors(customColors.isDark) else customColors
     }
     MaterialTheme(colorScheme = scheme) {
         CompositionLocalProvider(

@@ -118,6 +118,7 @@ class SettingsStore(
         merged["dynamicIcon"] = JsonPrimitive(settings.dynamicIcon)
         merged["forceItalic"] = JsonPrimitive(settings.forceItalic)
         merged["themeMode"] = JsonPrimitive(settings.themeMode)
+        merged["material3Theme"] = JsonPrimitive(settings.material3Theme)
         merged["debugLogging"] = JsonPrimitive(settings.debugLogging)
         merged["notificationMode"] = JsonPrimitive(settings.notificationMode)
         merged["notificationSound"] = JsonPrimitive(settings.notificationSound)

@@ -147,7 +147,26 @@ internal fun OptionRow(
 }
 
 @Composable
-internal fun BoolToggle(label: String, note: String? = null, value: Boolean, onChange: (Boolean) -> Unit) {
+internal fun ExperimentalTag(modifier: Modifier = Modifier, color: Color = Bucket.colors.accent) {
+    Text(
+        "Experimental",
+        color = color,
+        fontSize = 11.sp,
+        fontWeight = FontWeight.Medium,
+        modifier = modifier
+            .border(1.dp, Bucket.colors.borderPrimary, RoundedCornerShape(50))
+            .padding(horizontal = 8.dp, vertical = 3.dp),
+    )
+}
+
+@Composable
+internal fun BoolToggle(
+    label: String,
+    note: String? = null,
+    experimental: Boolean = false,
+    value: Boolean,
+    onChange: (Boolean) -> Unit,
+) {
     val c = Bucket.colors
     val shape = RoundedCornerShape(Bucket.dimens.inputRadius)
     Column(Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
@@ -161,7 +180,10 @@ internal fun BoolToggle(label: String, note: String? = null, value: Boolean, onC
                 .padding(horizontal = 14.dp, vertical = 12.dp),
         ) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text(label, color = if (value) c.bgPrimary else c.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(label, color = if (value) c.bgPrimary else c.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    if (experimental) ExperimentalTag(color = if (value) c.bgPrimary else c.accent)
+                }
                 Text(if (value) "On" else "Off", color = if (value) c.bgPrimary else c.textMuted, fontSize = 13.sp)
             }
         }

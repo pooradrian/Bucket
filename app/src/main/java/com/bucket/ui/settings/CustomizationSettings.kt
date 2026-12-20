@@ -90,6 +90,12 @@ internal fun CustomizationSettings(
                     if (next.dynamicIcon) IconHelper.setLauncherIcon(ctx, mode)
                 },
             )
+            BoolToggle(
+                label = "Material 3 theme",
+                note = "Uses Material You dynamic colors on Android 12+, or the default Material 3 palette. Overrides the colors set under Colors.",
+                experimental = true,
+                value = settings.material3Theme,
+            ) { onApply(settings.copy(material3Theme = it)) }
             BoolToggle("Match icon to theme", value = settings.dynamicIcon) { next ->
                 onApply(settings.copy(dynamicIcon = next))
                 if (next) IconHelper.setLauncherIcon(ctx, settings.themeMode)
