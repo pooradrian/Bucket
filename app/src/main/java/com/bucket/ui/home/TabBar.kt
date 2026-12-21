@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
 import com.bucket.ui.theme.Bucket
 
 @Composable
@@ -104,10 +105,14 @@ fun TabBar(
         }
         Box {
             val plusRotation by animateFloatAsState(if (addOpen) -45f else 0f, tween(200), label = "plus")
-            SideButton("+", d.sideBtnSize, rotation = plusRotation) { addOpen = true }
+            SideButton("+", d.sideBtnSize, rotation = plusRotation) { addOpen = !addOpen }
             if (addOpen) {
                 val gap = with(density) { 8.dp.roundToPx() }
-                Popup(remember(gap) { AboveAnchor(gap) }, onDismissRequest = { addOpen = false }) {
+                Popup(
+                    remember(gap) { AboveAnchor(gap) },
+                    onDismissRequest = { addOpen = false },
+                    properties = PopupProperties(focusable = true),
+                ) {
                     val shape = RoundedCornerShape(d.cardRadius)
                     Column(
                         Modifier
