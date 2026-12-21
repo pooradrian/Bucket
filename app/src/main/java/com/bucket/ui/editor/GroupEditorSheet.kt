@@ -55,6 +55,7 @@ fun GroupEditorSheet(
     var name by remember { mutableStateOf(group?.name ?: defaultName) }
     var description by remember { mutableStateOf(group?.description.orEmpty()) }
     var selected by remember { mutableStateOf(group?.memberIds ?: listOfNotNull(fixedMemberId)) }
+    var query by remember { mutableStateOf("") }
     val valid = name.isNotBlank() && selected.isNotEmpty()
 
     BottomSheet(title, 0.85f, onClose) {
@@ -67,8 +68,16 @@ fun GroupEditorSheet(
                 minHeight = 60.dp, modifier = Modifier.padding(bottom = 16.dp),
             )
             Label("Select Characters")
+            BoxedInput(
+                query, { query = it }, "Search characters...", c.borderPrimary, d.cardRadius, 10.dp, d.fontBody,
+                modifier = Modifier.padding(bottom = 12.dp),
+            )
+            val q = query.trim().lowercase()
+            val shown = if (q.isEmpty()) characters else characters.filter {
+                it.id == fixedMemberId || it.name.lowercase().contains(q) || it.description.lowercase().contains(q)
+            }
             val rule = c.borderPrimary
-            characters.forEach { ch ->
+            shown.forEach { ch ->
                 val fixed = ch.id == fixedMemberId
                 val on = fixed || ch.id in selected
                 Row(
@@ -105,6 +114,7 @@ fun GroupEditorSheet(
                 }
             }
             if (characters.isEmpty()) EmptyNote("No characters yet.\nCreate some characters first.")
+            else if (shown.isEmpty()) EmptyNote("No matching characters.")
             Box(
                 Modifier
                     .padding(top = 16.dp)
