@@ -258,7 +258,7 @@ class GenerationEngine(
             val promptQcs = qcs.map { it.toPrompt() }
             val solo = members == null && qc == null
 
-            val memorySettings = memories.loadSettings(req.character.id)
+            val memorySettings = memories.effectiveSettings(req.character.id)
             val memoryConfig = getMemoryConfig(memorySettings, config)
             val memoryScope =
                 if (memoryConfig.enabled && solo) memoryScopeId(memoryConfig.scope, req.character.id, sessionId) else null

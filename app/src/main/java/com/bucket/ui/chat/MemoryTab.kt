@@ -36,6 +36,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.bucket.data.rag.MemoryOverride
 import com.bucket.data.rag.MemorySettings
 import com.bucket.data.rag.StoredMemory
 import com.bucket.data.rag.groupMemoriesByChat
@@ -44,10 +45,11 @@ import com.bucket.prompt.PromptConfig
 import com.bucket.ui.OutlinedField
 import com.bucket.ui.trapArrows
 import com.bucket.ui.home.pressable
+import com.bucket.ui.settings.BoolToggle
+import com.bucket.ui.settings.SettingsButton
 import com.bucket.ui.theme.Bucket
 import java.text.DateFormat
 import java.util.Date
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
@@ -57,10 +59,11 @@ fun MemoryTab(controller: ChatController) {
     val container = controller.container
     val scope = rememberCoroutineScope()
     var settings by remember(character.id) { mutableStateOf(MemorySettings()) }
-    var loaded by remember(character.id) { mutableStateOf(false) }
+    var override by remember(character.id) { mutableStateOf(MemoryOverride()) }
     var config by remember(character.id) { mutableStateOf<PromptConfig?>(null) }
     var memories by remember { mutableStateOf<List<StoredMemory>>(emptyList()) }
     var version by remember { mutableIntStateOf(0) }
+    var query by remember { mutableStateOf("") }
     var newMemory by remember { mutableStateOf("") }
     var editingId by remember { mutableStateOf<String?>(null) }
     var draft by remember { mutableStateOf("") }
@@ -70,9 +73,9 @@ fun MemoryTab(controller: ChatController) {
     var backfill by remember { mutableStateOf<BackfillRequest?>(null) }
 
     LaunchedEffect(character.id) {
-        settings = container.memories.loadSettings(character.id)
+        settings = container.memories.loadSettings()
+        override = container.memories.loadOverride(character.id)
         config = container.prompts.load()
-        loaded = true
     }
     LaunchedEffect(version, controller.sessions) {
         val ids = controller.sessions.map { it.id }.toSet()
@@ -81,14 +84,18 @@ fun MemoryTab(controller: ChatController) {
                 (memory.scopeId.startsWith("session:") && memory.scopeId.removePrefix("session:") in ids)
         }
     }
-    LaunchedEffect(settings, loaded) {
-        if (!loaded) return@LaunchedEffect
-        delay(400)
-        container.memories.saveSettings(character.id, settings)
-    }
 
+    val effective = settings.copy(
+        enabled = override.enabled ?: settings.enabled,
+        scope = override.scope ?: settings.scope,
+    )
     val activeSessionId = controller.sessionId
-    val activeScopeId = memoryScopeId(if (settings.scope == "session") "session" else "character", character.id, activeSessionId.orEmpty())
+    val activeScopeId = memoryScopeId(effective.scope, character.id, activeSessionId.orEmpty())
+
+    fun saveOverride(next: MemoryOverride) {
+        override = next
+        scope.launch { container.memories.saveOverride(character.id, next) }
+    }
 
     fun startBackfill(sessionId: String, scopeId: String) {
         pickerOpen = false
@@ -99,7 +106,7 @@ fun MemoryTab(controller: ChatController) {
             loadingTarget = null
             when {
                 messages.isEmpty() -> note = "This chat has no messages yet."
-                cfg != null -> backfill = BackfillRequest(sessionId, character.name, scopeId, settings, cfg, messages)
+                cfg != null -> backfill = BackfillRequest(sessionId, character.name, scopeId, effective, cfg, messages)
             }
         }
     }
@@ -107,12 +114,12 @@ fun MemoryTab(controller: ChatController) {
     fun addMemory() {
         val text = newMemory.trim()
         if (text.isEmpty()) return
-        if (settings.scope == "session" && activeSessionId == null) {
+        if (effective.scope == "session" && activeSessionId == null) {
             note = "Open a chat before adding a memory."
             return
         }
         val cfg = config ?: return
-        val target = if (settings.scope == "session") activeScopeId else "character:${character.id}"
+        val target = if (effective.scope == "session") activeScopeId else "character:${character.id}"
         note = null
         scope.launch {
             val stored = container.memories.saveIndexed(target, text, cfg, activeSessionId.orEmpty())
@@ -129,84 +136,73 @@ fun MemoryTab(controller: ChatController) {
         version++
     }
 
-    val prefix = config?.prefix.orEmpty()
-    val suffix = config?.suffix.orEmpty()
-    val placeholderMissing = config != null && !prefix.contains("\$MEMORY\$") && !suffix.contains("\$MEMORY\$")
     val sessions = controller.sessions
+    val search = query.trim()
+    val filtered = if (search.isEmpty()) memories else memories.filter { it.text.contains(search, ignoreCase = true) }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
         item {
             Column(Modifier.padding(horizontal = 16.dp)) {
                 MemorySection("Long-term memory · ${character.name}")
-                MemoryToggle(
+                BoolToggle(
                     label = "Enable long-term memory",
-                    note = "After each reply a small model call extracts durable facts and caches retrieval queries for the next turn. On send, the cached queries and your message are embedded and matched against the stored facts. Settings apply to this character only.",
-                    value = settings.enabled,
-                ) { settings = settings.copy(enabled = it) }
+                    note = if (override.enabled == null) {
+                        "Using global default (${if (settings.enabled) "On" else "Off"}). Change it here to override this character."
+                    } else {
+                        "Custom for this character. Global default is ${if (settings.enabled) "On" else "Off"}."
+                    },
+                    value = effective.enabled,
+                ) {
+                    val next = !effective.enabled
+                    saveOverride(override.copy(enabled = if (next == settings.enabled) null else next))
+                }
                 MemoryOptions(
                     label = "Memory scope",
-                    note = "Character shares memories across every chat with the same character. Chat keeps each conversation separate.",
+                    note = if (override.scope == null) {
+                        "Using global default (${if (settings.scope == "session") "Chat" else "Character"}). Character shares memories across every chat with this character; Chat keeps each conversation separate."
+                    } else {
+                        "Custom for this character. Character shares memories across every chat with this character; Chat keeps each conversation separate."
+                    },
                     options = listOf("character" to "Character", "session" to "Chat"),
-                    value = settings.scope,
-                ) { settings = settings.copy(scope = it) }
-                OutlinedField(
-                    label = "Memory model",
-                    value = settings.model,
-                    placeholder = "Uses main model",
-                    note = "Used for the background extraction and query calls. Leave blank to use the main model.",
-                ) { settings = settings.copy(model = it) }
-
-                MemorySection("Retrieval")
-                OutlinedField("Max memories injected", settings.maxResults, numeric = true) { settings = settings.copy(maxResults = it) }
-                OutlinedField(
-                    label = "Minimum similarity",
-                    value = settings.minSimilarity,
-                    note = "Lower keeps more distant memories, higher only strong matches.",
-                    numeric = true,
-                ) { settings = settings.copy(minSimilarity = it) }
-                OutlinedField("Queries per turn", settings.maxQueries, numeric = true) { settings = settings.copy(maxQueries = it) }
-
-                MemorySection("Extraction")
-                OutlinedField(
-                    label = "Extract every N messages",
-                    value = settings.everyNMessages,
-                    note = "How many new messages accumulate before another memory extraction call.",
-                    numeric = true,
-                ) { settings = settings.copy(everyNMessages = it) }
-                OutlinedField(
-                    label = "Max stored memories",
-                    value = settings.maxStored,
-                    note = "Pinned memories are never pruned.",
-                    numeric = true,
-                ) { settings = settings.copy(maxStored = it) }
-                OutlinedField("Messages per backfill call", settings.backfillChunk, numeric = true) { settings = settings.copy(backfillChunk = it) }
-                if (placeholderMissing) {
+                    value = effective.scope,
+                ) { picked ->
+                    saveOverride(override.copy(scope = if (picked == settings.scope) null else picked))
+                }
+                if (override.enabled != null || override.scope != null) {
                     Text(
-                        "Your system prompt does not contain \$MEMORY\$, so retrieved memories will not reach the model. Add it in Prompt & Context → System Prompt.",
-                        color = c.textMuted,
+                        "reset to global defaults",
+                        color = c.textSecondary,
                         fontSize = 12.sp,
-                        lineHeight = 17.sp,
-                        modifier = Modifier.padding(vertical = 8.dp),
+                        modifier = Modifier.pressable { saveOverride(MemoryOverride()) }.padding(vertical = 4.dp),
                     )
                 }
+                Text(
+                    "Model, retrieval, and extraction settings are global: Settings → Lorebooks & RAG → Long-term Memory.",
+                    color = c.textMuted,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
 
                 MemorySection("Backfill")
                 Text(
                     "Reads existing messages and stores facts from them, useful before memory was enabled. " +
-                        if (settings.scope == "session") "Backfills the open chat." else "Pick which chat to process.",
+                        if (effective.scope == "session") "Backfills the open chat." else "Pick which chat to process.",
                     color = c.textMuted,
                     fontSize = 12.sp,
                     lineHeight = 17.sp,
                 )
-                MemoryAction(
-                    text = when {
+                SettingsButton(
+                    label = when {
                         loadingTarget != null -> "Loading…"
-                        settings.scope == "session" -> "Backfill this chat"
+                        effective.scope == "session" -> "Backfill this chat"
                         pickerOpen -> "Hide chats"
                         else -> "Backfill a chat"
                     },
+                    enabled = loadingTarget == null,
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    if (settings.scope == "session") {
+                    if (effective.scope == "session") {
                         val id = activeSessionId
                         if (id == null) note = "Open a chat before backfilling." else startBackfill(id, activeScopeId)
                     } else {
@@ -215,7 +211,7 @@ fun MemoryTab(controller: ChatController) {
                 }
             }
         }
-        if (pickerOpen && settings.scope == "character") {
+        if (pickerOpen && effective.scope == "character") {
             if (sessions.isEmpty()) {
                 item {
                     Text("No chats yet", color = c.textMuted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
@@ -247,7 +243,9 @@ fun MemoryTab(controller: ChatController) {
         }
         item {
             Column(Modifier.padding(horizontal = 16.dp)) {
-                MemorySection("Stored memories (${memories.size})")
+                MemorySection(
+                    if (search.isEmpty()) "Memories (${memories.size})" else "Matches (${filtered.size} of ${memories.size})",
+                )
                 Text(
                     "Memories are encrypted with the same key as chat messages and grouped by the chat they came from. Editing text re-embeds it on the next reply.",
                     color = c.textMuted,
@@ -257,6 +255,7 @@ fun MemoryTab(controller: ChatController) {
                 )
                 OutlinedField("", newMemory, placeholder = "Add a memory…", capitalization = KeyboardCapitalization.Sentences) { newMemory = it }
                 MemoryAction("+ Add memory", enabled = newMemory.trim().isNotEmpty()) { addMemory() }
+                OutlinedField("", query, placeholder = "Search memories…") { query = it }
                 Text(
                     "refresh",
                     color = c.textSecondary,
@@ -271,10 +270,17 @@ fun MemoryTab(controller: ChatController) {
                         fontSize = 13.sp,
                         modifier = Modifier.padding(vertical = 8.dp),
                     )
+                } else if (filtered.isEmpty()) {
+                    Text(
+                        "No memories match your search.",
+                        color = c.textMuted,
+                        fontSize = 13.sp,
+                        modifier = Modifier.padding(vertical = 8.dp),
+                    )
                 }
             }
         }
-        val grouped = groupMemoriesByChat(memories, sessions.map { it.id to it.updatedAt })
+        val grouped = groupMemoriesByChat(filtered, sessions.map { it.id to it.updatedAt })
         grouped.forEach { group ->
             val session = sessions.firstOrNull { it.id == group.sessionId }
             val title = when {
@@ -330,28 +336,6 @@ private fun MemorySection(title: String) {
         fontWeight = FontWeight.SemiBold,
         modifier = Modifier.padding(top = 18.dp, bottom = 6.dp),
     )
-}
-
-@Composable
-private fun MemoryToggle(label: String, note: String, value: Boolean, onChange: (Boolean) -> Unit) {
-    val c = Bucket.colors
-    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.Top) {
-        Box(
-            Modifier
-                .padding(top = 2.dp, end = 10.dp)
-                .clip(RoundedCornerShape(4.dp))
-                .background(if (value) c.accent else Color.Transparent)
-                .border(1.dp, if (value) c.accent else c.borderPrimary, RoundedCornerShape(4.dp))
-                .pressable { onChange(!value) }
-                .padding(horizontal = 6.dp, vertical = 2.dp),
-        ) {
-            Text(if (value) "✓" else " ", color = c.bgPrimary, fontSize = 12.sp)
-        }
-        Column(Modifier.weight(1f)) {
-            Text(label, color = c.textPrimary, fontSize = 14.sp)
-            Text(note, color = c.textMuted, fontSize = 12.sp, lineHeight = 17.sp, modifier = Modifier.padding(top = 2.dp))
-        }
-    }
 }
 
 @Composable

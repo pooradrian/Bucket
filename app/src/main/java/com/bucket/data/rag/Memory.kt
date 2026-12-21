@@ -49,6 +49,11 @@ data class MemorySettings(
     val backfillChunk: String = "40",
 )
 
+data class MemoryOverride(
+    val enabled: Boolean? = null,
+    val scope: String? = null,
+)
+
 data class MemoryConfig(
     val enabled: Boolean,
     val scope: String,
@@ -103,7 +108,9 @@ Reply in exactly this format and nothing else. Do not copy the placeholder line;
 FACTS:
 - fact"""
 
+private const val MEMORY_SETTINGS_KEY = "memoryConfig"
 private const val MEMORY_SETTINGS_PREFIX = "memoryConfig:"
+private const val MEMORY_OVERRIDE_PREFIX = "memoryOverride:"
 
 fun defaultMemorySettings() = MemorySettings()
 
@@ -325,8 +332,13 @@ class MemoryRepository(
     private val kv = db.kvDao()
     private val passLocks = ConcurrentHashMap<String, Mutex>()
 
-    suspend fun loadSettings(characterId: String): MemorySettings {
-        val raw = kv.get(MEMORY_SETTINGS_PREFIX + characterId) ?: return MemorySettings()
+    suspend fun loadSettings(): MemorySettings {
+        val saved = kv.get(MEMORY_SETTINGS_KEY)
+        val raw = saved ?: kv.keys().firstOrNull { it.startsWith(MEMORY_SETTINGS_PREFIX) }?.let { legacyKey ->
+            val legacy = kv.get(legacyKey) ?: return@let null
+            kv.put(KvEntity(MEMORY_SETTINGS_KEY, legacy))
+            legacy
+        } ?: return MemorySettings()
         val parsed = runCatching { Json.parseToJsonElement(raw) as? JsonObject }.getOrNull() ?: return MemorySettings()
         fun text(key: String, fallback: String) = (parsed[key] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: fallback
         val d = MemorySettings()
@@ -343,8 +355,7 @@ class MemoryRepository(
         )
     }
 
-    suspend fun saveSettings(characterId: String, settings: MemorySettings) {
-        if (characterId.isEmpty()) return
+    suspend fun saveSettings(settings: MemorySettings) {
         val obj = linkedMapOf<String, kotlinx.serialization.json.JsonElement>(
             "enabled" to JsonPrimitive(settings.enabled),
             "scope" to JsonPrimitive(settings.scope),
@@ -356,7 +367,34 @@ class MemoryRepository(
             "maxStored" to JsonPrimitive(settings.maxStored),
             "backfillChunk" to JsonPrimitive(settings.backfillChunk),
         )
-        kv.put(KvEntity(MEMORY_SETTINGS_PREFIX + characterId, JsonObject(obj).toString()))
+        kv.put(KvEntity(MEMORY_SETTINGS_KEY, JsonObject(obj).toString()))
+    }
+
+    suspend fun loadOverride(characterId: String): MemoryOverride {
+        if (characterId.isEmpty()) return MemoryOverride()
+        val raw = kv.get(MEMORY_OVERRIDE_PREFIX + characterId) ?: return MemoryOverride()
+        val parsed = runCatching { Json.parseToJsonElement(raw) as? JsonObject }.getOrNull() ?: return MemoryOverride()
+        val enabled = (parsed["enabled"] as? JsonPrimitive)?.content?.toBooleanStrictOrNull()
+        val scope = (parsed["scope"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+            ?.takeIf { it == "session" || it == "character" }
+        return MemoryOverride(enabled = enabled, scope = scope)
+    }
+
+    suspend fun saveOverride(characterId: String, override: MemoryOverride) {
+        if (characterId.isEmpty()) return
+        val obj = linkedMapOf<String, kotlinx.serialization.json.JsonElement>()
+        override.enabled?.let { obj["enabled"] = JsonPrimitive(it) }
+        override.scope?.let { obj["scope"] = JsonPrimitive(it) }
+        kv.put(KvEntity(MEMORY_OVERRIDE_PREFIX + characterId, JsonObject(obj).toString()))
+    }
+
+    suspend fun effectiveSettings(characterId: String): MemorySettings {
+        val global = loadSettings()
+        val override = loadOverride(characterId)
+        return global.copy(
+            enabled = override.enabled ?: global.enabled,
+            scope = override.scope ?: global.scope,
+        )
     }
 
     suspend fun memoryCount(scopeId: String): Int = dao.memoryCount(scopeId)

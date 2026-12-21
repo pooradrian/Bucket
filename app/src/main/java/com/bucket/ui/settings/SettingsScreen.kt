@@ -58,6 +58,7 @@ private enum class SettingsPage(val title: String) {
     Lorebooks("Lorebooks & RAG"),
     LorebooksList("Lorebooks"),
     LorebooksRag("RAG Settings"),
+    Memory("Long-term Memory"),
     Providers("Providers"),
     ProvidersList("API Providers"),
     ProvidersModel("Model & Sampling"),
@@ -95,6 +96,7 @@ private val SUB_MENUS: Map<SettingsPage, List<MenuEntry>> = mapOf(
     SettingsPage.Lorebooks to listOf(
         MenuEntry(SettingsPage.LorebooksList, "Lorebooks", "Create, import, and edit lorebooks"),
         MenuEntry(SettingsPage.LorebooksRag, "RAG Settings", "Embedding model and retrieval limits"),
+        MenuEntry(SettingsPage.Memory, "Long-term Memory", "Extraction, retrieval, and scope"),
     ),
     SettingsPage.Providers to listOf(
         MenuEntry(SettingsPage.ProvidersList, "API Providers", "Endpoints and API keys"),
@@ -257,6 +259,7 @@ fun SettingsScreen(
                         SettingsPage.Personas -> PersonasSettings(promptConfig, promptLoaded, ::updatePrompt)
                         SettingsPage.LorebooksList -> LorebooksSettings(LorebooksSection.List, container, promptConfig, ::updatePrompt, openLorebookEditor)
                         SettingsPage.LorebooksRag -> LorebooksSettings(LorebooksSection.Rag, container, promptConfig, ::updatePrompt, openLorebookEditor)
+                        SettingsPage.Memory -> MemorySettingsPage(container, promptConfig)
                         SettingsPage.ProvidersList -> ProvidersSettings(ProvidersSection.Providers, container, promptConfig, ::updatePrompt, onLocalUrlSaved)
                         SettingsPage.ProvidersModel -> ProvidersSettings(ProvidersSection.Model, container, promptConfig, ::updatePrompt, onLocalUrlSaved)
                         SettingsPage.Notifications -> NotificationsSettings(container, settings, ::applySettings)

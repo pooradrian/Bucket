@@ -750,7 +750,7 @@ object DebuggerEngine {
                 val t0 = System.nanoTime()
                 val vectors = container.embedder.embed(listOf(query), rag, config)
                 val ms = (System.nanoTime() - t0) / 1_000_000
-                val mc = getMemoryConfig(container.memories.loadSettings(scopeId.removePrefix("character:")), config)
+                val mc = getMemoryConfig(container.memories.loadSettings(), config)
                 val ranked = rankMemories(vectors, list, -1.0, list.size)
                 io.log(
                     DebuggerLogType.Output,
@@ -766,7 +766,7 @@ object DebuggerEngine {
                 val text = args.drop(1).joinToString(" ")
                 val charId = sessionCharacterId(container, sessionId) ?: return io.log(DebuggerLogType.Error, "Session $sessionId not found.")
                 val config = container.prompts.load()
-                val settings = container.memories.loadSettings(charId)
+                val settings = container.memories.effectiveSettings(charId)
                 val mc = getMemoryConfig(settings, config)
                 val scopeId = memoryScopeId(mc.scope, charId, sessionId)
                 val msgs = container.chats.observeMessages(sessionId).first()
@@ -778,7 +778,7 @@ object DebuggerEngine {
                 val chunk = args.getOrNull(1)?.toIntOrNull() ?: 0
                 val charId = sessionCharacterId(container, sessionId) ?: return io.log(DebuggerLogType.Error, "Session $sessionId not found.")
                 val config = container.prompts.load()
-                val settings = container.memories.loadSettings(charId)
+                val settings = container.memories.effectiveSettings(charId)
                 val mc = getMemoryConfig(settings, config)
                 val charName = container.chats.character(charId)?.name ?: "Character"
                 val scopeId = memoryScopeId(mc.scope, charId, sessionId)

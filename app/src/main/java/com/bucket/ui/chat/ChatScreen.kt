@@ -250,7 +250,7 @@ fun ChatScreen(
         val container = controller.container
         val askedKey = "memoryBackfillAsked:$sid"
         if (container.db.kvDao().get(askedKey) != null) return@LaunchedEffect
-        val settings = container.memories.loadSettings(character.id)
+        val settings = container.memories.effectiveSettings(character.id)
         if (!settings.enabled) return@LaunchedEffect
         val config = container.prompts.load()
         val scopeId = memoryScopeId(getMemoryConfig(settings, config).scope, character.id, sid)

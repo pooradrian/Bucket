@@ -29,6 +29,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.bucket.AppContainer
 import com.bucket.data.chat.ChatMessage
 import com.bucket.data.rag.BackfillInput
@@ -107,7 +108,7 @@ fun MemoryBackfillDialog(request: BackfillRequest, container: AppContainer, onCl
         }
     }
 
-    Dialog(onDismissRequest = { if (!running) onClose() }) {
+    Dialog(onDismissRequest = { if (!running) onClose() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxSize().background(Color(0x99000000)).pressable { }.padding(24.dp), contentAlignment = Alignment.Center) {
             Column(
                 Modifier
