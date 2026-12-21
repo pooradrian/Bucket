@@ -94,6 +94,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -675,7 +676,6 @@ private fun CarouselOverlayBody(
             val visualCenter by remember { derivedStateOf { pos.value.roundToInt() } }
             val lo = maxOf(0, cIndex - 2)
             val hi = minOf(count, cIndex + 3)
-            val indices = (lo until hi).sortedBy { abs(it - visualCenter) }
             Box(
                 Modifier
                     .fillMaxSize()
@@ -684,7 +684,7 @@ private fun CarouselOverlayBody(
                         translationY = -kbLift / 2f
                     },
             ) {
-                indices.forEach { i ->
+                for (i in lo until hi) {
                     val item = items[i]
                     val isLive = item.id == VariantDeck.LIVE_KEY
                     val liveStreaming = isLive && streamingThis
@@ -718,6 +718,7 @@ private fun CarouselOverlayBody(
                             vh = vh,
                             onHeight = { key, h -> onCardHeight(key, h) },
                             onInitialPull = { h -> applyInitialPull(h) },
+                            zIndex = -abs(i - visualCenter).toFloat(),
                             counter = if (showCounter) "${i + 1}/$count" else null,
                             isUser = isUser,
                             isSummary = isSummary,
@@ -1039,6 +1040,7 @@ private fun CarouselCardLayer(
     vh: Float,
     onHeight: (String, Int) -> Unit,
     onInitialPull: (Int) -> Unit,
+    zIndex: Float,
     counter: String?,
     isUser: Boolean,
     isSummary: Boolean,
@@ -1059,6 +1061,7 @@ private fun CarouselCardLayer(
     Box(
         Modifier
             .fillMaxSize()
+            .zIndex(zIndex)
             .graphicsLayer {
                 val rel = index - pos.value
                 val absRel = abs(rel)
