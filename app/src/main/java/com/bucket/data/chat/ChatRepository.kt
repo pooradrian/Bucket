@@ -4,6 +4,7 @@ import android.util.Log
 import androidx.room.withTransaction
 import com.bucket.chat.RetrievalInfo
 import com.bucket.chat.parseRetrievalInfo
+import com.bucket.chat.visibleReplyText
 import com.bucket.data.crypto.FieldCrypto
 import com.bucket.data.db.BucketDatabase
 import com.bucket.data.db.CharacterEntity
@@ -353,7 +354,9 @@ class ChatRepository(private val db: BucketDatabase, private val crypto: FieldCr
                 SessionSummary(
                     id = it.id,
                     name = it.name,
-                    preview = it.last_content?.takeIf { c -> c.isNotEmpty() }?.let { c -> d(c).take(120) },
+                    preview = it.last_content?.takeIf { c -> c.isNotEmpty() }?.let { c ->
+                        visibleReplyText(d(c), showThinking = false).take(120).takeIf { p -> p.isNotEmpty() }
+                    },
                     messageCount = it.message_count,
                     createdAt = it.created_at,
                     updatedAt = it.updated_at,
