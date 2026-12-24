@@ -257,6 +257,19 @@ fun rankMemories(
 fun buildMemoryInjection(texts: List<String>): String =
     if (texts.isEmpty()) "" else "[Long-term Memory]\n" + texts.joinToString("\n") { "- $it" }
 
+fun selectMemoryContext(
+    memories: List<StoredMemory>,
+    queryVectors: List<DoubleArray>,
+    vectorKey: String,
+    minSimilarity: Double,
+    maxResults: Int,
+): List<StoredMemory> {
+    val pinned = memories.filter { it.pinned }.sortedByDescending { it.createdAt }
+    val candidates = memories.filter { !it.pinned && it.vector.isNotEmpty() && it.vectorKey == vectorKey }
+    if (queryVectors.isEmpty() || candidates.isEmpty()) return pinned
+    return pinned + rankMemories(queryVectors, candidates, minSimilarity, maxResults).map { it.first }
+}
+
 fun groupMemoriesByChat(memories: List<StoredMemory>, chats: List<Pair<String, Long>>): List<MemoryChatGroup> {
     val order = chats.toMap()
     val buckets = LinkedHashMap<String, MutableList<StoredMemory>>()
@@ -420,6 +433,7 @@ class MemoryRepository(
         val cfg = getMemoryConfig(input.settings, input.config)
         if (!cfg.enabled || dao.memoryCount(input.scopeId) == 0) return empty
 
+        val memories = dao.memoriesForScope(input.scopeId).mapNotNull(::decode)
         val queries = mutableListOf<String>()
         val cached = readCachedQueries(input.sessionId)
         if (cached != null && cached.lastMessageId == input.priorLastMessageId) queries += cached.queries
@@ -429,19 +443,15 @@ class MemoryRepository(
         }
         val seen = HashSet<String>()
         val unique = queries.filter { seen.add(it.lowercase()) }.take(cfg.maxQueries)
-        if (unique.isEmpty()) return empty
 
         val rag = memoryRagConfig(input.config)
         val key = embeddingKey(rag, input.config)
-        val memories = dao.memoriesForScope(input.scopeId).mapNotNull(::decode)
-            .filter { it.vector.isNotEmpty() && it.vectorKey == key }
-        if (memories.isEmpty()) return empty
-
-        val queryVectors = embedder.embed(unique, rag, input.config)
-        val ranked = rankMemories(queryVectors, memories, cfg.minSimilarity, cfg.maxResults)
-        if (ranked.isEmpty()) return empty
-        dao.touchMemories(ranked.map { it.first.id }, System.currentTimeMillis())
-        val results = ranked.map { it.first.text }
+        val canRetrieve = unique.isNotEmpty() && memories.any { !it.pinned && it.vector.isNotEmpty() && it.vectorKey == key }
+        val queryVectors = if (canRetrieve) embedder.embed(unique, rag, input.config) else emptyList()
+        val selected = selectMemoryContext(memories, queryVectors, key, cfg.minSimilarity, cfg.maxResults)
+        if (selected.isEmpty()) return empty
+        dao.touchMemories(selected.map { it.id }, System.currentTimeMillis())
+        val results = selected.map { it.text }
         return MemoryContextResult(buildMemoryInjection(results), results)
     }
 

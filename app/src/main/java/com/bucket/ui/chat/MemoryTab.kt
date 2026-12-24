@@ -247,7 +247,7 @@ fun MemoryTab(controller: ChatController) {
                     if (search.isEmpty()) "Memories (${memories.size})" else "Matches (${filtered.size} of ${memories.size})",
                 )
                 Text(
-                    "Memories are encrypted with the same key as chat messages and grouped by the chat they came from. Editing text re-embeds it on the next reply.",
+                    "Memories are encrypted with the same key as chat messages and grouped by the chat they came from. Pinned memories are always included in the prompt. Editing text re-embeds it on the next reply.",
                     color = c.textMuted,
                     fontSize = 12.sp,
                     lineHeight = 17.sp,

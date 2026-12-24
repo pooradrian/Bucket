@@ -203,6 +203,17 @@ class RagTest {
         assertEquals(listOf("a"), ranked.map { it.first.id })
     }
 
+    @Test fun pinnedMemoriesAlwaysJoinContext() {
+        val pinned = memory("pinned", "s", 2, pinned = true)
+        val a = memory("a", "s", 1).copy(vector = doubleArrayOf(1.0, 0.0), vectorKey = "k")
+        val b = memory("b", "s", 3).copy(vector = doubleArrayOf(0.0, 1.0), vectorKey = "k")
+        val otherKey = memory("other", "s", 4).copy(vector = doubleArrayOf(1.0, 0.0), vectorKey = "other")
+        val selected = selectMemoryContext(listOf(otherKey, a, pinned, b), listOf(doubleArrayOf(1.0, 0.0)), "k", 0.5, 1)
+        assertEquals(listOf("pinned", "a"), selected.map { it.id })
+        assertEquals(listOf("pinned"), selectMemoryContext(listOf(a, pinned), emptyList(), "k", 0.5, 5).map { it.id })
+        assertEquals(emptyList<String>(), selectMemoryContext(listOf(a), emptyList(), "k", 0.5, 5).map { it.id })
+    }
+
     @Test fun injectionsHaveTheOneXShape() {
         assertEquals("", buildRagInjection(emptyList()))
         assertEquals("[Lorebook Context]\n1. first\n2. second", buildRagInjection(listOf("first", "second")))
