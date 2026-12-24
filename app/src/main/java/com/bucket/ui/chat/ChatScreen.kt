@@ -1,6 +1,9 @@
 package com.bucket.ui.chat
 
 import android.content.ClipData
+import android.os.Build
+import android.view.ViewConfiguration
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -44,10 +47,13 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -71,8 +77,32 @@ import com.bucket.ui.theme.Bucket
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 private const val DOUBLE_TAP_DELAY_MS = 300L
+
+@Composable
+private fun Modifier.horizontalWheelScroll(state: ScrollState): Modifier {
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val factor = remember(context, density) {
+        if (Build.VERSION.SDK_INT >= 26) ViewConfiguration.get(context).scaledVerticalScrollFactor
+        else with(density) { 64.dp.toPx() }
+    }
+    return pointerInput(state, factor) {
+        awaitPointerEventScope {
+            while (true) {
+                val event = awaitPointerEvent()
+                if (event.type != PointerEventType.Scroll) continue
+                if (event.changes.any { it.isConsumed }) continue
+                val delta = event.changes.fold(Offset.Zero) { acc, change -> acc + change.scrollDelta }
+                if (delta.y == 0f || abs(delta.x) > abs(delta.y)) continue
+                state.dispatchRawDelta(-delta.y * factor)
+                event.changes.forEach { it.consume() }
+            }
+        }
+    }
+}
 
 private sealed interface Row {
     val key: String
@@ -372,11 +402,13 @@ fun ChatScreen(
 
             if (group || (qcs.isNotEmpty() && ch != null)) {
                 val rule = c.borderPrimary
+                val qcScroll = rememberScrollState()
                 Row(
                     Modifier
                         .fillMaxWidth()
                         .drawBehind { drawLine(rule, Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx()) }
-                        .horizontalScroll(rememberScrollState())
+                        .horizontalWheelScroll(qcScroll)
+                        .horizontalScroll(qcScroll)
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                 ) {
                     if (group) {
