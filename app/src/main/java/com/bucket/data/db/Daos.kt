@@ -388,6 +388,38 @@ interface LibraryDao {
 
 data class SpeakerRefRow(val id: String, val character_id: String, val speaker_name: String, val variants: String)
 
+data class WorldBookRow(val id: String, val name: String, val entry_count: Int)
+
+@Dao
+interface WorldDao {
+    @Query(
+        """SELECT b.id, b.name, (SELECT COUNT(*) FROM world_entries e WHERE e.world_book_id = b.id) AS entry_count
+           FROM world_books b ORDER BY b.name""",
+    )
+    fun observeBooks(): Flow<List<WorldBookRow>>
+
+    @Query("SELECT * FROM world_books WHERE id = :id")
+    suspend fun book(id: String): WorldBookEntity?
+
+    @Query("SELECT * FROM world_books")
+    suspend fun allBooks(): List<WorldBookEntity>
+
+    @Query("SELECT * FROM world_entries WHERE world_book_id = :bookId ORDER BY entry_index")
+    suspend fun entries(bookId: String): List<WorldEntryEntity>
+
+    @Upsert
+    suspend fun upsertBook(book: WorldBookEntity)
+
+    @Query("DELETE FROM world_entries WHERE world_book_id = :bookId")
+    suspend fun deleteEntries(bookId: String)
+
+    @androidx.room.Insert
+    suspend fun insertEntries(entries: List<WorldEntryEntity>)
+
+    @Query("DELETE FROM world_books WHERE id = :id")
+    suspend fun deleteBook(id: String)
+}
+
 /** Raw rows for .buk import/export: ciphertext in, ciphertext out, ids and timestamps preserved. */
 @Dao
 interface TransferDao {
@@ -408,6 +440,12 @@ interface TransferDao {
 
     @Query("SELECT * FROM lorebook_entries WHERE lorebook_id = :lorebookId ORDER BY entry_index")
     suspend fun lorebookEntries(lorebookId: String): List<LorebookEntryEntity>
+
+    @Query("SELECT * FROM world_books ORDER BY name")
+    suspend fun worldBooks(): List<WorldBookEntity>
+
+    @Query("SELECT * FROM world_entries WHERE world_book_id = :bookId ORDER BY entry_index")
+    suspend fun worldEntries(bookId: String): List<WorldEntryEntity>
 
     @Query("SELECT * FROM chat_sessions WHERE character_id = :characterId ORDER BY updated_at DESC")
     suspend fun sessionsForCharacter(characterId: String): List<ChatSessionEntity>
@@ -470,6 +508,15 @@ interface TransferDao {
 
     @androidx.room.Insert
     suspend fun insertLorebookEntries(entries: List<LorebookEntryEntity>)
+
+    @Upsert
+    suspend fun upsertWorldBook(book: WorldBookEntity)
+
+    @Query("DELETE FROM world_entries WHERE world_book_id = :bookId")
+    suspend fun deleteWorldEntries(bookId: String)
+
+    @androidx.room.Insert
+    suspend fun insertWorldEntries(entries: List<WorldEntryEntity>)
 
     @androidx.room.Insert
     suspend fun insertSession(session: ChatSessionEntity)

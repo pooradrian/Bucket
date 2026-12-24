@@ -78,7 +78,7 @@ import java.util.Locale
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
-private enum class HistoryTab { Threads, Characters, Memory }
+private enum class HistoryTab { Threads, Characters, Memory, WorldInfo }
 
 private data class QcForm(val editingId: String?, val name: String = "", val description: String = "", val personality: String = "", val icon: String = "")
 
@@ -152,7 +152,14 @@ fun HistorySheet(controller: ChatController, onClose: () -> Unit, onEditGroup: (
                             .padding(vertical = 9.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(t.name, color = if (active) c.accent else c.textMuted, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                        Text(
+                            if (t == HistoryTab.WorldInfo) "World" else t.name,
+                            color = if (active) c.accent else c.textMuted,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
                     }
                 }
             }
@@ -167,6 +174,7 @@ fun HistorySheet(controller: ChatController, onClose: () -> Unit, onEditGroup: (
                     if (controller.isGroup) MembersTab(controller, onEditGroup)
                     else CharactersTab(controller, form, { form = it }, onConvertToGroup)
                 HistoryTab.Memory -> MemoryTab(controller)
+                HistoryTab.WorldInfo -> WorldInfoTab(controller)
             }
         }
         renaming?.let { (id, draft) ->

@@ -10,6 +10,8 @@ import com.bucket.data.db.KvEntity
 import com.bucket.data.db.MemoryEntity
 import com.bucket.data.db.QuickCharacterEntity
 import com.bucket.data.prompt.RegexScriptStore
+import com.bucket.data.worldinfo.WorldBook
+import com.bucket.data.worldinfo.WorldInfoJson
 import com.bucket.prompt.RegexScripts
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
@@ -35,8 +37,12 @@ internal class BukImporter(
         val lorebooks = parseLorebooks(zip, origLorebookIds)
         for (lorebook in lorebooks) repo.saveLorebook(lorebook.id, lorebook.fileName, lorebook.entries)
 
+        val origWorldIds = HashMap<String, String>()
+        val worldBooks = parseWorldBooks(zip, origWorldIds)
+        for (book in worldBooks) repo.saveWorldBook(book)
+
         val origIds = HashMap<String, String>()
-        val characters = parseCharacters(zip, lorebooks, origLorebookIds, origIds, skipped)
+        val characters = parseCharacters(zip, lorebooks, origLorebookIds, origWorldIds, origIds, skipped)
         applyCharacterIcons(zip, characters, origIds)
 
         val sessions = parseSessions(zip, origIds)
@@ -74,6 +80,7 @@ internal class BukImporter(
             regexScripts = importedRegex,
             settings = importedSettings,
             skippedCharacters = skipped,
+            worldBooks = worldBooks.size,
         )
     }
 
@@ -99,10 +106,40 @@ internal class BukImporter(
         return out
     }
 
+    private suspend fun parseWorldBooks(
+        zip: Map<String, ByteArray>,
+        origIds: MutableMap<String, String>,
+    ): List<WorldBook> {
+        val existingNames = dao.worldBooks().mapTo(HashSet()) { it.name }
+        val out = mutableListOf<WorldBook>()
+        for ((name, data) in zip) {
+            if (!name.startsWith("worldinfo/") || name.endsWith("/")) continue
+            runCatching {
+                val root = parseJson(data.toString(Charsets.UTF_8)) as? JsonObject ?: return@runCatching
+                val worldEl = root["world"] as? JsonObject ?: root
+                val rawName = (root.str("name") ?: worldEl.str("name") ?: BucketZip.baseNameWithoutExtension(name))
+                    .trim().ifEmpty { "World Info" }
+                val parsed = WorldInfoJson.parse(worldEl.toString(), rawName, allowEmpty = true)
+                var unique = rawName
+                var i = 2
+                while (unique in existingNames) {
+                    unique = "$rawName ($i)"
+                    i++
+                }
+                existingNames += unique
+                val id = newId()
+                root.str("id")?.takeIf { it.isNotEmpty() }?.let { origIds[it] = id }
+                out += parsed.copy(id = id, name = unique)
+            }.onFailure { Log.w(TransferRepository.TAG, "Failed to import world book $name", it) }
+        }
+        return out
+    }
+
     private suspend fun parseCharacters(
         zip: Map<String, ByteArray>,
         lorebooks: List<LorebookImport>,
         origLorebookIds: Map<String, String>,
+        origWorldIds: Map<String, String>,
         origIds: MutableMap<String, String>,
         skipped: MutableList<String>,
     ): MutableList<ImportedCharacter> {
@@ -132,7 +169,8 @@ internal class BukImporter(
                 } else {
                     card.lorebookIds.map { origLorebookIds[it] ?: it }
                 }
-                characters += card.copy(lorebookIds = lorebookIds)
+                val worldBookIds = card.worldBookIds.map { origWorldIds[it] ?: it }
+                characters += card.copy(lorebookIds = lorebookIds, worldBookIds = worldBookIds)
             }.onFailure { Log.w(TransferRepository.TAG, "Failed to import character $name", it) }
         }
         return characters

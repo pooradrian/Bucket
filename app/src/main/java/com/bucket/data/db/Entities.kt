@@ -24,6 +24,7 @@ data class CharacterEntity(
     @ColumnInfo(name = "custom_fields") val customFields: String = "", // enc
     @ColumnInfo(name = "persona_id") val personaId: String = "",
     @ColumnInfo(name = "folder_id") val folderId: String = "",
+    @ColumnInfo(name = "world_book_ids", defaultValue = "''") val worldBookIds: String = "",
 )
 
 @Entity(tableName = "folders")
@@ -108,6 +109,26 @@ data class LorebookEntryEntity(
     @ColumnInfo(name = "lorebook_id") val lorebookId: String,
     @ColumnInfo(name = "entry_index") val entryIndex: Int,
     val text: String, // enc
+)
+
+@Entity(tableName = "world_books")
+data class WorldBookEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    @ColumnInfo(name = "created_at") val createdAt: Long = 0,
+    @ColumnInfo(name = "updated_at") val updatedAt: Long = 0,
+)
+
+@Entity(
+    tableName = "world_entries",
+    foreignKeys = [ForeignKey(WorldBookEntity::class, ["id"], ["world_book_id"], onDelete = ForeignKey.CASCADE)],
+    indices = [Index("world_book_id")],
+)
+data class WorldEntryEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    @ColumnInfo(name = "world_book_id") val worldBookId: String,
+    @ColumnInfo(name = "entry_index") val entryIndex: Int,
+    val data: String, // enc
 )
 
 @Entity(tableName = "memories", indices = [Index("scope_id")])

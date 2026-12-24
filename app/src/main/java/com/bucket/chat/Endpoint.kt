@@ -217,10 +217,19 @@ class Endpoint(
         else -> ""
     }
 
-    private fun systemText(msgs: JsonArray): String = msgs.filterIsInstance<JsonObject>()
-        .filter { stringOf(it["role"]) in setOf("system", "developer") }
-        .joinToString("\n\n") { contentText(it["content"]) }
-        .trim()
+    private fun isSystemRole(role: String): Boolean = role == "system" || role == "developer"
+
+    /** Only leading system messages are hoisted; mid-history ones are mapped by each adapter. */
+    private fun systemText(msgs: JsonArray): String {
+        val parts = mutableListOf<String>()
+        for (el in msgs) {
+            val o = el as? JsonObject ?: continue
+            val role = stringOf(o["role"])
+            if (role.isEmpty() || !isSystemRole(role)) break
+            parts += contentText(o["content"])
+        }
+        return parts.joinToString("\n\n").trim()
+    }
 
     private fun parseDataUrl(url: String): Pair<String, String>? {
         if (!url.startsWith("data:") || !url.contains(";base64,")) return null
@@ -229,12 +238,30 @@ class Endpoint(
         return mime.ifEmpty { "application/octet-stream" } to data
     }
 
+    private fun mergeAnthropicContent(a: JsonElement, b: JsonElement): JsonElement {
+        if (a is JsonPrimitive && b is JsonPrimitive) return JsonPrimitive("${a.content}\n\n${b.content}")
+        fun blocks(x: JsonElement): JsonArray = when (x) {
+            is JsonArray -> x
+            is JsonPrimitive -> buildJsonArray {
+                if (x.content.isNotEmpty()) add(buildJsonObject { put("type", "text"); put("text", x.content) })
+            }
+            else -> JsonArray(emptyList())
+        }
+        return JsonArray(blocks(a) + blocks(b))
+    }
+
     private fun anthropicMessages(msgs: JsonArray): JsonArray = buildJsonArray {
+        val out = mutableListOf<Pair<String, JsonElement>>()
+        var seenNonSystem = false
         for (el in msgs) {
             val o = el as? JsonObject ?: continue
             val role = stringOf(o["role"])
-            if (role.isEmpty() || role == "system" || role == "developer") continue
-            val content = when (val c = o["content"]) {
+            if (role.isEmpty()) continue
+            val system = isSystemRole(role)
+            if (system && !seenNonSystem) continue
+            if (!system) seenNonSystem = true
+            val mappedRole = if (system) "user" else role
+            val content: JsonElement = when (val c = o["content"]) {
                 is JsonPrimitive -> c
                 is JsonArray -> buildJsonArray {
                     for (part in c.filterIsInstance<JsonObject>()) {
@@ -262,6 +289,14 @@ class Endpoint(
                 }
                 else -> JsonPrimitive("")
             }
+            val last = out.lastIndex
+            if (last >= 0 && out[last].first == mappedRole) {
+                out[last] = mappedRole to mergeAnthropicContent(out[last].second, content)
+            } else {
+                out += mappedRole to content
+            }
+        }
+        for ((role, content) in out) {
             add(buildJsonObject { put("role", role); put("content", content) })
         }
     }
@@ -294,25 +329,53 @@ class Endpoint(
     }
 
     private fun geminiContents(msgs: JsonArray): JsonArray = buildJsonArray {
+        val out = mutableListOf<Pair<String, JsonArray>>()
+        var seenNonSystem = false
         for (el in msgs) {
             val o = el as? JsonObject ?: continue
             val role = stringOf(o["role"])
-            if (role.isEmpty() || role == "system" || role == "developer") continue
+            if (role.isEmpty()) continue
+            val system = isSystemRole(role)
+            if (system && !seenNonSystem) continue
+            if (!system) seenNonSystem = true
+            val mapped = when {
+                system -> "user"
+                role == "assistant" -> "model"
+                else -> "user"
+            }
+            val parts = geminiParts(o["content"], interactions = false)
+            val last = out.lastIndex
+            if (last >= 0 && out[last].first == mapped) out[last] = mapped to JsonArray(out[last].second + parts)
+            else out += mapped to parts
+        }
+        for ((role, parts) in out) {
             add(buildJsonObject {
-                put("role", if (role == "assistant") "model" else "user")
-                put("parts", geminiParts(o["content"], interactions = false))
+                put("role", role)
+                put("parts", parts)
             })
         }
     }
 
     private fun interactionsInput(msgs: JsonArray): JsonArray = buildJsonArray {
+        val out = mutableListOf<Pair<String, JsonArray>>()
+        var seenNonSystem = false
         for (el in msgs) {
             val o = el as? JsonObject ?: continue
             val role = stringOf(o["role"])
-            if (role.isEmpty() || role == "system" || role == "developer") continue
+            if (role.isEmpty()) continue
+            val system = isSystemRole(role)
+            if (system && !seenNonSystem) continue
+            if (!system) seenNonSystem = true
+            val type = if (!system && role == "assistant") "model_output" else "user_input"
+            val parts = geminiParts(o["content"], interactions = true)
+            val last = out.lastIndex
+            if (last >= 0 && out[last].first == type) out[last] = type to JsonArray(out[last].second + parts)
+            else out += type to parts
+        }
+        for ((type, parts) in out) {
             add(buildJsonObject {
-                put("type", if (role == "assistant") "model_output" else "user_input")
-                put("content", geminiParts(o["content"], interactions = true))
+                put("type", type)
+                put("content", parts)
             })
         }
     }
@@ -325,10 +388,14 @@ class Endpoint(
     }
 
     private fun responsesInput(msgs: JsonArray): JsonArray = buildJsonArray {
+        var seenNonSystem = false
         for (el in msgs) {
             val o = el as? JsonObject ?: continue
             val role = stringOf(o["role"])
-            if (role.isEmpty() || role == "system" || role == "developer") continue
+            if (role.isEmpty()) continue
+            val system = isSystemRole(role)
+            if (system && !seenNonSystem) continue
+            if (!system) seenNonSystem = true
             add(buildJsonObject {
                 put("role", role)
                 when (val c = o["content"]) {

@@ -37,6 +37,8 @@ import com.bucket.data.home.HomeRepository
 import com.bucket.data.library.LibraryRepository
 import com.bucket.data.settings.AppSettings
 import com.bucket.data.transfer.TransferRepository
+import com.bucket.data.worldinfo.WorldInfoChatStateStore
+import com.bucket.data.worldinfo.WorldInfoRepository
 import com.bucket.legacy.LegacyMigrator
 import com.bucket.legacy.MigrationOutcome
 import kotlinx.coroutines.Dispatchers
@@ -84,12 +86,14 @@ class AppContainer(
     val localEmbeddings = LocalEmbeddings(embeddingRuntime, modelFiles)
     val embedder = Embedder(endpoint, localEmbeddings)
     val memories = MemoryRepository(db, crypto, embedder, endpoint, attachments)
+    val worldInfo = WorldInfoRepository(db, crypto)
+    val worldChat = WorldInfoChatStateStore(db.kvDao())
     val summarizer = Summarizer(chats, endpoint, attachments)
     val settingsStore = SettingsStore(db.kvDao(), onLog = { type, stats -> events.log(type, stats) })
     val appLock = AppLockManager(appContext)
     val notifier = ReplyNotifier(appContext)
     val generation = GenerationEngine(
-        appScope, chats, providers, prompts, regexScripts, endpoint, embedder, memories, summarizer,
+        appScope, chats, providers, prompts, regexScripts, endpoint, embedder, memories, summarizer, worldInfo, worldChat,
         onReplySaved = { appScope.launch { notifier.notifyReply(settingsStore.load()) } },
         onLog = { type, stats -> events.log(type, stats) },
     )

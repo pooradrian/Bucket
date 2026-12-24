@@ -61,7 +61,7 @@ import com.bucket.ui.theme.Bucket
 import java.text.NumberFormat
 import kotlinx.coroutines.launch
 
-private enum class Picker { Lorebooks, Persona, Folder }
+private enum class Picker { Lorebooks, WorldInfo, Persona, Folder }
 
 /** 1.x CharacterEditor. [characterId] null creates a character. */
 @Composable
@@ -80,6 +80,7 @@ fun CharacterEditorScreen(
     var personas by remember { mutableStateOf<List<Persona>>(emptyList()) }
     var picker by remember { mutableStateOf<Picker?>(null) }
     val lorebooks by remember { container.library.observeLorebooks() }.collectAsStateWithLifecycle(emptyList())
+    val worldBooks by remember { container.worldInfo.observeSummaries() }.collectAsStateWithLifecycle(emptyList())
     val folders = home?.folders.orEmpty()
 
     LaunchedEffect(characterId) {
@@ -186,6 +187,15 @@ fun CharacterEditorScreen(
                         onRemove = { draft = e.copy(lorebookIds = emptyList()) },
                     )
                 }
+                EditorCard("World Info") {
+                    Assignment(
+                        text = if (e.worldBookIds.isEmpty()) "No world books assigned"
+                        else e.worldBookIds.joinToString(", ") { id -> worldBooks.firstOrNull { it.id == id }?.name ?: "Unknown" },
+                        removeLabel = "Remove all assignments".takeIf { e.worldBookIds.isNotEmpty() },
+                        onOpen = { picker = Picker.WorldInfo },
+                        onRemove = { draft = e.copy(worldBookIds = emptyList()) },
+                    )
+                }
                 EditorCard("Persona") {
                     Assignment(
                         text = if (e.personaId.isEmpty()) "No persona assigned (follows global settings)"
@@ -233,6 +243,17 @@ fun CharacterEditorScreen(
                             }
                         }
                         if (lorebooks.isEmpty()) EmptyNote("No lorebooks imported yet.\nImport one in Settings.")
+                    }
+                }
+                Picker.WorldInfo -> BottomSheet("Choose World Books", 0.7f, { picker = null }) {
+                    Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                        worldBooks.forEach { wb ->
+                            val on = wb.id in e.worldBookIds
+                            PickerOption(wb.name, on, "${wb.entryCount} entries") {
+                                draft = e.copy(worldBookIds = if (on) e.worldBookIds - wb.id else e.worldBookIds + wb.id)
+                            }
+                        }
+                        if (worldBooks.isEmpty()) EmptyNote("No world books yet.\nCreate one in Settings → Lorebooks & RAG.")
                     }
                 }
                 Picker.Persona -> BottomSheet("Choose Persona", 0.7f, { picker = null }) {

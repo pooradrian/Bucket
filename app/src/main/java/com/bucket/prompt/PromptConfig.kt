@@ -1,6 +1,7 @@
 package com.bucket.prompt
 
 import com.bucket.chat.Endpoint
+import com.bucket.data.worldinfo.WorldInfoSettings
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -54,6 +55,46 @@ class PromptConfig(val values: LinkedHashMap<String, JsonElement>) {
     val summarizationMaxSummaries get() = str("summarizationMaxSummaries")
     val summarizationModel get() = str("summarizationModel")
     val stripThinkingFromHistory get() = (values[STRIP_THINKING] as? JsonPrimitive)?.booleanOrNull == true
+    val worldInfoEnabled get() = boolValue(WORLD_ENABLED, true)
+    val worldInfoScanDepth get() = intValue(WORLD_SCAN_DEPTH, 2)
+    val worldInfoBudgetTokens get() = intValue(WORLD_BUDGET_TOKENS, 4096)
+    val worldInfoMaxRecursionSteps get() = intValue(WORLD_MAX_RECURSION, 0)
+    val worldInfoCaseSensitive get() = boolValue(WORLD_CASE_SENSITIVE, false)
+    val worldInfoMatchWholeWords get() = boolValue(WORLD_MATCH_WHOLE_WORDS, true)
+
+    fun worldInfoSettings() = WorldInfoSettings(
+        enabled = worldInfoEnabled,
+        scanDepth = worldInfoScanDepth.coerceAtLeast(0),
+        budgetTokens = worldInfoBudgetTokens.coerceAtLeast(0),
+        maxRecursionSteps = worldInfoMaxRecursionSteps.coerceAtLeast(0),
+        caseSensitive = worldInfoCaseSensitive,
+        matchWholeWords = worldInfoMatchWholeWords,
+    )
+
+    fun withWorldInfoSettings(s: WorldInfoSettings): PromptConfig = withElements(
+        WORLD_ENABLED to JsonPrimitive(s.enabled),
+        WORLD_SCAN_DEPTH to JsonPrimitive(s.scanDepth.coerceAtLeast(0)),
+        WORLD_BUDGET_TOKENS to JsonPrimitive(s.budgetTokens.coerceAtLeast(0)),
+        WORLD_MAX_RECURSION to JsonPrimitive(s.maxRecursionSteps.coerceAtLeast(0)),
+        WORLD_CASE_SENSITIVE to JsonPrimitive(s.caseSensitive),
+        WORLD_MATCH_WHOLE_WORDS to JsonPrimitive(s.matchWholeWords),
+    )
+
+    private fun boolValue(key: String, default: Boolean): Boolean {
+        val p = values[key] as? JsonPrimitive ?: return default
+        p.booleanOrNull?.let { return it }
+        return when (p.content.trim().lowercase()) {
+            "true", "1", "yes", "on" -> true
+            "false", "0", "no", "off" -> false
+            else -> default
+        }
+    }
+
+    private fun intValue(key: String, default: Int): Int {
+        val p = values[key] as? JsonPrimitive ?: return default
+        val raw = p.content.trim()
+        return raw.toIntOrNull() ?: raw.toDoubleOrNull()?.toInt() ?: default
+    }
 
     /** RN `config.quickCharacterPrompt ?? DEFAULT_QUICK_CHARACTER_PROMPT`. */
     val quickCharacterPrompt: String
@@ -211,6 +252,12 @@ class PromptConfig(val values: LinkedHashMap<String, JsonElement>) {
 
         /** 2.x-only key, absent from DEFAULT_VALUES so the stored 1.x shape doesn't change until it's toggled. */
         const val STRIP_THINKING = "stripThinkingFromHistory"
+        const val WORLD_ENABLED = "worldInfoEnabled"
+        const val WORLD_SCAN_DEPTH = "worldInfoScanDepth"
+        const val WORLD_BUDGET_TOKENS = "worldInfoBudgetTokens"
+        const val WORLD_MAX_RECURSION = "worldInfoMaxRecursionSteps"
+        const val WORLD_CASE_SENSITIVE = "worldInfoCaseSensitive"
+        const val WORLD_MATCH_WHOLE_WORDS = "worldInfoMatchWholeWords"
 
         fun defaults(): PromptConfig = PromptConfig(LinkedHashMap(DEFAULT_VALUES))
 

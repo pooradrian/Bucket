@@ -36,6 +36,7 @@ data class BukSummary(
     val regexScripts: Int,
     val settings: Boolean,
     val skippedCharacters: List<String>,
+    val worldBooks: Int = 0,
 )
 
 data class CardSummary(val name: String, val format: TransferFormat)
@@ -56,6 +57,7 @@ internal data class FullCharacter(
     val exampleMessages: String,
     val icon: String,
     val lorebookIds: List<String>,
+    val worldBookIds: List<String>,
     val customFields: List<JsonElement>,
     val personaId: String,
     val folderId: String,
@@ -70,6 +72,7 @@ internal data class FullCharacter(
         exampleMessages = exampleMessages,
         customFields = customFields,
         lorebookIds = lorebookIds,
+        worldBookIds = worldBookIds,
         personaId = personaId,
         icon = icon,
     )

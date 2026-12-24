@@ -335,6 +335,53 @@ class EndpointTest {
         )
     }
 
+    @Test fun midHistorySystemTurnsAreMappedPerAdapter() {
+        val withNote = listOf(
+            ChatTurn("system", "sys"),
+            ChatTurn("user", "hi"),
+            ChatTurn("assistant", "ok"),
+            ChatTurn("system", "note"),
+            ChatTurn("user", "again"),
+        )
+        val openai = e.buildRequest(withNote, EndpointConfig("http://h", model = "m"))
+        assertEquals(
+            """[{"role":"system","content":"sys"},{"role":"user","content":"hi"},{"role":"assistant","content":"ok"},{"role":"system","content":"note"},{"role":"user","content":"again"}]""",
+            openai.body["messages"].toString(),
+        )
+        val ollama = e.buildRequest(withNote, EndpointConfig("http://h", model = "m", apiType = "ollama"))
+        assertEquals(
+            """[{"role":"system","content":"sys"},{"role":"user","content":"hi"},{"role":"assistant","content":"ok"},{"role":"system","content":"note"},{"role":"user","content":"again"}]""",
+            ollama.body["messages"].toString(),
+        )
+        val responses = e.buildRequest(withNote, EndpointConfig("https://api.openai.com/v1", model = "gpt", apiType = "responses"))
+        assertEquals("sys", responses.body["instructions"].toString().trim('"'))
+        assertEquals(
+            """[{"role":"user","content":"hi"},{"role":"assistant","content":"ok"},{"role":"system","content":"note"},{"role":"user","content":"again"}]""",
+            responses.body["input"].toString(),
+        )
+        val anthropic = e.buildRequest(withNote, EndpointConfig("https://api.anthropic.com", model = "claude", apiType = "anthropic"))
+        assertEquals("sys", anthropic.body["system"].toString().trim('"'))
+        assertEquals(
+            """[{"role":"user","content":"hi"},{"role":"assistant","content":"ok"},{"role":"user","content":"note\n\nagain"}]""",
+            anthropic.body["messages"].toString(),
+        )
+        val gemini = e.buildRequest(withNote, EndpointConfig("https://generativelanguage.googleapis.com", model = "m", apiType = "gemini"))
+        assertEquals(
+            """{"parts":[{"text":"sys"}]}""",
+            gemini.body["systemInstruction"].toString(),
+        )
+        assertEquals(
+            """[{"role":"user","parts":[{"text":"hi"}]},{"role":"model","parts":[{"text":"ok"}]},{"role":"user","parts":[{"text":"note"},{"text":"again"}]}]""",
+            gemini.body["contents"].toString(),
+        )
+        val interactions = e.buildRequest(withNote, EndpointConfig("https://generativelanguage.googleapis.com", model = "m", apiType = "gemini-interactions"))
+        assertEquals("sys", interactions.body["system_instruction"].toString().trim('"'))
+        assertEquals(
+            """[{"type":"user_input","content":[{"type":"text","text":"hi"}]},{"type":"model_output","content":[{"type":"text","text":"ok"}]},{"type":"user_input","content":[{"type":"text","text":"note"},{"type":"text","text":"again"}]}]""",
+            interactions.body["input"].toString(),
+        )
+    }
+
     @Test fun otherApiTypesNormalizeUrls() {
         assertEquals("https://api.anthropic.com/v1/messages", ProviderUrls.normalize("https://api.anthropic.com", "anthropic"))
         assertEquals("https://api.anthropic.com/v1/messages", ProviderUrls.normalize("https://api.anthropic.com/v1/messages", "anthropic"))

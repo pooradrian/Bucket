@@ -15,6 +15,7 @@ import com.bucket.data.db.QuickCharacterEntity
 import com.bucket.data.rag.LorebookEntry
 import com.bucket.data.transfer.Attachment
 import com.bucket.data.transfer.AttachmentStore
+import com.bucket.data.worldinfo.csvIds
 import com.bucket.prompt.PromptCharacter
 import com.bucket.prompt.PromptMessage
 import com.bucket.prompt.QuickChar
@@ -43,6 +44,7 @@ data class ChatCharacter(
     val icon: String,
     val personaId: String,
     val lorebookIds: List<String> = emptyList(),
+    val worldBookIds: List<String> = emptyList(),
 ) {
     fun toPrompt() = PromptCharacter(
         id = id,
@@ -138,6 +140,7 @@ class ChatRepository(private val db: BucketDatabase, private val crypto: FieldCr
         icon = e.icon,
         personaId = e.personaId,
         lorebookIds = e.lorebookId.split(',').filter { it.isNotEmpty() },
+        worldBookIds = csvIds(e.worldBookIds),
     )
 
     suspend fun character(id: String): ChatCharacter? = dao.character(id)?.let(::toChatCharacter)
@@ -372,7 +375,7 @@ class ChatRepository(private val db: BucketDatabase, private val crypto: FieldCr
         db.withTransaction {
             dao.deleteUnstarredQuickCharacters(id)
             dao.deleteMemoriesForScope("session:$id")
-            dao.deleteKv(listOf("memorySeq:$id", "memoryQueries:$id", "memoryBackfillAsked:$id"))
+            dao.deleteKv(listOf("memorySeq:$id", "memoryQueries:$id", "memoryBackfillAsked:$id", "worldInfoChat:$id"))
             dao.deleteMessagesOfSession(id)
             dao.deleteSession(id)
         }

@@ -1,5 +1,7 @@
 package com.bucket.data.transfer
 
+import com.bucket.data.worldinfo.WorldBook
+import com.bucket.data.worldinfo.WorldInfoJson
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -20,6 +22,8 @@ data class ImportedCharacter(
     val exampleMessages: String = "",
     val customFields: List<JsonElement> = emptyList(),
     val lorebookIds: List<String> = emptyList(),
+    val worldBookIds: List<String> = emptyList(),
+    val characterBook: WorldBook? = null,
     val personaId: String = "",
     val icon: String = "",
 ) {
@@ -51,9 +55,12 @@ object CharacterCardSchema {
         }
         val bucket = extensions?.obj("bucket")
         val customFields = bucket?.arr("customFields")?.toList().orEmpty()
+        val worldBookIds = bucket?.arr("worldBookIds")?.let(::stringArray).orEmpty()
+        val name = data.str("name").orEmpty()
+        val characterBook = data.obj("character_book")?.let { WorldInfoJson.parseCharacterBook(it, name) }
         return ImportedCharacter(
             id = id ?: newId(),
-            name = data.str("name").orEmpty(),
+            name = name,
             description = data.str("description").orEmpty(),
             personality = data.str("personality").orEmpty(),
             scenario = data.str("scenario").orEmpty(),
@@ -61,6 +68,8 @@ object CharacterCardSchema {
             exampleMessages = data.str("mes_example").orEmpty(),
             customFields = customFields,
             lorebookIds = lorebookIds,
+            worldBookIds = worldBookIds,
+            characterBook = characterBook,
             personaId = bucket?.str("personaId").orEmpty(),
         )
     }
@@ -75,14 +84,26 @@ object CharacterCardSchema {
     }
 
     /** Same fields as v2 under the v3 envelope, so the `ccv3` chunk reads as a valid card. */
-    fun serializeV3(c: ImportedCharacter, lorebookIds: List<String> = emptyList(), customFields: List<JsonElement> = emptyList(), personaId: String = ""): JsonObject =
+    fun serializeV3(
+        c: ImportedCharacter,
+        lorebookIds: List<String> = emptyList(),
+        customFields: List<JsonElement> = emptyList(),
+        personaId: String = "",
+        worldBookIds: List<String> = emptyList(),
+    ): JsonObject =
         buildJsonObject {
             put("spec", "chara_card_v3")
             put("spec_version", "3.0")
-            put("data", serializeV2(c, lorebookIds, customFields, personaId)["data"]!!)
+            put("data", serializeV2(c, lorebookIds, customFields, personaId, worldBookIds)["data"]!!)
         }
 
-    fun serializeV2(c: ImportedCharacter, lorebookIds: List<String> = emptyList(), customFields: List<JsonElement> = emptyList(), personaId: String = ""): JsonObject =
+    fun serializeV2(
+        c: ImportedCharacter,
+        lorebookIds: List<String> = emptyList(),
+        customFields: List<JsonElement> = emptyList(),
+        personaId: String = "",
+        worldBookIds: List<String> = emptyList(),
+    ): JsonObject =
         buildJsonObject {
             put("spec", "chara_card_v2")
             putJsonObject("data") {
@@ -103,10 +124,13 @@ object CharacterCardSchema {
                     if (lorebookIds.isNotEmpty()) {
                         putJsonArray("lorebookIds") { lorebookIds.forEach { add(JsonPrimitive(it)) } }
                     }
-                    if (customFields.isNotEmpty() || personaId.isNotEmpty()) {
+                    if (customFields.isNotEmpty() || personaId.isNotEmpty() || worldBookIds.isNotEmpty()) {
                         putJsonObject("bucket") {
                             if (customFields.isNotEmpty()) put("customFields", JsonArray(customFields))
                             if (personaId.isNotEmpty()) put("personaId", personaId)
+                            if (worldBookIds.isNotEmpty()) {
+                                putJsonArray("worldBookIds") { worldBookIds.forEach { add(JsonPrimitive(it)) } }
+                            }
                         }
                     }
                 }

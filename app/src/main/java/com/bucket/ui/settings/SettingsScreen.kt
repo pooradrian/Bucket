@@ -30,6 +30,7 @@ import com.bucket.AppContainer
 import com.bucket.data.library.LorebookSummary
 import com.bucket.data.settings.AppSettings
 import com.bucket.data.settings.withPreset
+import com.bucket.data.worldinfo.WorldBookSummary
 import com.bucket.prompt.PromptConfig
 import com.bucket.ui.home.BucketCard
 import com.bucket.ui.home.CardSubtitle
@@ -57,6 +58,7 @@ private enum class SettingsPage(val title: String) {
     Personas("Personas"),
     Lorebooks("Lorebooks & RAG"),
     LorebooksList("Lorebooks"),
+    WorldInfo("World Info"),
     LorebooksRag("RAG Settings"),
     Memory("Long-term Memory"),
     Providers("Providers"),
@@ -95,6 +97,7 @@ private val SUB_MENUS: Map<SettingsPage, List<MenuEntry>> = mapOf(
     ),
     SettingsPage.Lorebooks to listOf(
         MenuEntry(SettingsPage.LorebooksList, "Lorebooks", "Create, import, and edit lorebooks"),
+        MenuEntry(SettingsPage.WorldInfo, "World Info", "Keyword-triggered world books and injection"),
         MenuEntry(SettingsPage.LorebooksRag, "RAG Settings", "Embedding model and retrieval limits"),
         MenuEntry(SettingsPage.Memory, "Long-term Memory", "Extraction, retrieval, and scope"),
     ),
@@ -132,6 +135,12 @@ fun SettingsScreen(
     val openLorebookEditor: (LorebookSummary?) -> Unit = { book ->
         editingLorebook = book
         lorebookEditorOpen = true
+    }
+    var worldBookEditorOpen by remember { mutableStateOf(false) }
+    var editingWorldBook by remember { mutableStateOf<WorldBookSummary?>(null) }
+    val openWorldBookEditor: (WorldBookSummary?) -> Unit = { book ->
+        editingWorldBook = book
+        worldBookEditorOpen = true
     }
 
     LaunchedEffect(Unit) {
@@ -258,6 +267,7 @@ fun SettingsScreen(
                         SettingsPage.PromptRegex -> RegexSettings(container)
                         SettingsPage.Personas -> PersonasSettings(promptConfig, promptLoaded, ::updatePrompt)
                         SettingsPage.LorebooksList -> LorebooksSettings(LorebooksSection.List, container, promptConfig, ::updatePrompt, openLorebookEditor)
+                        SettingsPage.WorldInfo -> WorldInfoSettings(container, promptConfig, ::updatePrompt, openWorldBookEditor)
                         SettingsPage.LorebooksRag -> LorebooksSettings(LorebooksSection.Rag, container, promptConfig, ::updatePrompt, openLorebookEditor)
                         SettingsPage.Memory -> MemorySettingsPage(container, promptConfig)
                         SettingsPage.ProvidersList -> ProvidersSettings(ProvidersSection.Providers, container, promptConfig, ::updatePrompt, onLocalUrlSaved)
@@ -273,6 +283,9 @@ fun SettingsScreen(
         }
         if (lorebookEditorOpen) {
             LorebookEditorSheet(container = container, lorebook = editingLorebook, onClose = { lorebookEditorOpen = false })
+        }
+        if (worldBookEditorOpen) {
+            WorldBookEditorSheet(container = container, book = editingWorldBook, onClose = { worldBookEditorOpen = false })
         }
     }
 }

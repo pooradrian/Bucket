@@ -21,6 +21,9 @@ import com.bucket.data.rag.getSummarizationConfig
 import com.bucket.data.rag.memoryRagConfig
 import com.bucket.data.rag.memoryScopeId
 import com.bucket.data.rag.retrieveRelevantLorebook
+import com.bucket.data.worldinfo.WorldInfoChatState
+import com.bucket.data.worldinfo.WorldInfoChatStateStore
+import com.bucket.data.worldinfo.WorldInfoRepository
 import com.bucket.prompt.Displacement
 import com.bucket.prompt.DisplacementRule
 import com.bucket.prompt.PromptEngine
@@ -28,6 +31,11 @@ import com.bucket.prompt.RegexEngine
 import com.bucket.prompt.RegexMode
 import com.bucket.prompt.RegexPlacement
 import com.bucket.prompt.RegexScript
+import com.bucket.prompt.WorldInfoPrompt
+import com.bucket.prompt.WorldInfoScanner
+import com.bucket.prompt.WorldScanInput
+import com.bucket.prompt.WorldScanResult
+import com.bucket.prompt.WorldInjections
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
@@ -94,6 +102,8 @@ class GenerationEngine(
     private val embedder: Embedder,
     private val memories: MemoryRepository,
     private val summarizer: Summarizer,
+    private val worldInfo: WorldInfoRepository,
+    private val worldChat: WorldInfoChatStateStore,
     private val onReplySaved: () -> Unit = {},
     private val onLog: (String, Map<String, Any?>) -> Unit = { _, _ -> },
 ) {
@@ -311,18 +321,73 @@ class GenerationEngine(
                 null
             }
 
+            val visibleChat = prior.promptVisibleMessages()
             val visibleFull = req.history.promptVisibleMessages().map { it.toPrompt() }
             val trimmed = PromptEngine.historyWithoutLatestUserTurn(visibleFull, req.userText)
+
+            var worldState = WorldInfoChatState()
+            try {
+                worldState = worldChat.load(sessionId)
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to load world info chat state", e)
+            }
+            var worldScan: WorldScanResult? = null
+            var worldInjections: WorldInjections? = null
+            val worldBookIds = if (members != null) members.flatMap { it.worldBookIds }.distinct() else req.character.worldBookIds
+            if (config.worldInfoEnabled && worldBookIds.isNotEmpty()) {
+                try {
+                    val books = worldInfo.loadBooks(worldBookIds)
+                    if (books.isNotEmpty()) {
+                        val personaId = req.character.personaId.ifEmpty { config.activePersonaId.orEmpty() }
+                        val userName = config.personas.firstOrNull { it.id == personaId }?.name?.takeIf { it.isNotBlank() } ?: "User"
+                        val scanState = if (req.replaceMessageId != null) {
+                            worldState.copy(turn = (worldState.turn - 1).coerceAtLeast(0))
+                        } else {
+                            worldState
+                        }
+                        val scan = WorldInfoScanner.scan(
+                            WorldScanInput(
+                                history = visibleChat.map { it.toPrompt() },
+                                userMessage = if (req.continueMode) "" else req.userText,
+                                books = books,
+                                settings = config.worldInfoSettings(),
+                                chatState = scanState,
+                                charName = req.character.name,
+                                userName = userName,
+                                seed = seed xor sessionId.hashCode().toLong(),
+                            ),
+                        )
+                        worldScan = scan
+                        val activated = scan.activated.map { it.bookId to it.entry }
+                        if (activated.isNotEmpty()) {
+                            val prepared = WorldInfoPrompt.prepareInjections(activated, req.character.name, userName, scripts)
+                            if (!prepared.isEmpty) worldInjections = prepared
+                        }
+                        onLog(
+                            "world_info_scan",
+                            mapOf(
+                                "books" to books.size,
+                                "activated" to activated.size,
+                                "entries" to activated.map { "${it.first}:${it.second.uid}" },
+                            ),
+                        )
+                    }
+                } catch (e: Exception) {
+                    Log.w(TAG, "World info scan failed", e)
+                    addWarning(sessionId, "World Info failed: ${e.message ?: e.javaClass.simpleName}")
+                }
+            }
+
             val turns = if (members != null) {
                 val all = members.map { it.toPrompt() }
-                if (req.continueMode) PromptEngine.buildGroupContinuePrompt(all, parent, trimmed, config)
-                else PromptEngine.buildGroupPrompt(all, parent, req.userText, trimmed, config)
+                if (req.continueMode) PromptEngine.buildGroupContinuePrompt(all, parent, trimmed, config, memory = memoryContext, world = worldInjections)
+                else PromptEngine.buildGroupPrompt(all, parent, req.userText, trimmed, config, memory = memoryContext, world = worldInjections)
             } else if (qc != null) {
-                PromptEngine.buildQuickCharacterPrompt(qc.toPrompt(), parent, req.userText, visibleFull, config, req.continueMode, promptQcs)
+                PromptEngine.buildQuickCharacterPrompt(qc.toPrompt(), parent, req.userText, visibleFull, config, req.continueMode, promptQcs, world = worldInjections)
             } else if (req.continueMode) {
-                PromptEngine.buildContinuePrompt(parent, trimmed, config, lorebookContext, quickCharacters = promptQcs, memory = memoryContext)
+                PromptEngine.buildContinuePrompt(parent, trimmed, config, lorebookContext, quickCharacters = promptQcs, memory = memoryContext, world = worldInjections)
             } else {
-                PromptEngine.buildPrompt(parent, req.userText, trimmed, config, lorebookContext, quickCharacters = promptQcs, memory = memoryContext)
+                PromptEngine.buildPrompt(parent, req.userText, trimmed, config, lorebookContext, quickCharacters = promptQcs, memory = memoryContext, world = worldInjections)
             }
             val attachedTurns = PromptEngine.withLatestAttachments(turns, full, req.userText)
             val built = endpoint.buildRequest(
@@ -339,7 +404,8 @@ class GenerationEngine(
             )
             request = built
             // cat's api counts sounds from the last user turn of the built prompt, like 1.x.
-            val catText = attachedTurns.lastOrNull { it.role == "user" }?.content.orEmpty()
+            val catText = (attachedTurns.lastOrNull { it.role == "user" && it.content == req.userText }
+                ?: attachedTurns.lastOrNull { it.role == "user" })?.content.orEmpty()
             val result = endpoint.stream(built, config.apiKey, catText) { token ->
                 raw.append(token)
                 val now = System.currentTimeMillis()
@@ -365,6 +431,19 @@ class GenerationEngine(
                 if (split.hasThinking && !split.open) thinkingMs = result.totalMs
             }
             val savedId = save(content, Endpoint.serializeRequest(result.request, ragInfo), thinkingMs)
+            if (req.replaceMessageId == null) {
+                val fired = worldScan?.lastFired
+                try {
+                    worldChat.update(sessionId) { latest ->
+                        latest.copy(
+                            turn = latest.turn + 1,
+                            lastFired = fired ?: latest.lastFired,
+                        )
+                    }
+                } catch (e: Exception) {
+                    Log.w(TAG, "Failed to save world info chat state", e)
+                }
+            }
             onLog(
                 "message_streamed",
                 mapOf(

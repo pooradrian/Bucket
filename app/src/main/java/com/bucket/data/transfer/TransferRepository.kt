@@ -8,6 +8,10 @@ import com.bucket.data.db.ChatMessageEntity
 import com.bucket.data.db.ChatSessionEntity
 import com.bucket.data.db.LorebookEntity
 import com.bucket.data.db.LorebookEntryEntity
+import com.bucket.data.db.WorldBookEntity
+import com.bucket.data.db.WorldEntryEntity
+import com.bucket.data.worldinfo.WorldBook
+import com.bucket.data.worldinfo.WorldInfoJson
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -58,9 +62,19 @@ class TransferRepository(
         val format = CharacterImport.detect(bytes, fileName)
         require(format == TransferFormat.CCV1 || format == TransferFormat.CCV2) { "Not a character card" }
         val card = CharacterImport.read(bytes, format)
-        val icon = card.png?.let { saveIcon("${card.character.id}.png", it) }.orEmpty()
-        saveCharacter(card.character, icon)
-        CardSummary(card.character.name, format)
+        val character = card.character.characterBook?.let { book ->
+            val base = book.name.trim().ifEmpty { card.character.name.ifBlank { "World Info" } }
+            val names = dao.worldBooks().mapTo(HashSet()) { it.name }
+            var unique = base
+            var i = 2
+            while (unique in names) unique = "$base (${i++})"
+            val bookId = newId()
+            saveWorldBook(book.copy(id = bookId, name = unique))
+            card.character.copy(worldBookIds = (card.character.worldBookIds + bookId).distinct())
+        } ?: card.character
+        val icon = card.png?.let { saveIcon("${character.id}.png", it) }.orEmpty()
+        saveCharacter(character, icon)
+        CardSummary(character.name, format)
     }
 
     suspend fun importLorebook(bytes: ByteArray, fileName: String): LorebookSummary = withContext(Dispatchers.IO) {
@@ -133,6 +147,7 @@ class TransferRepository(
         exampleMessages = d(entity.exampleMessages),
         icon = entity.icon,
         lorebookIds = entity.lorebookId.split(',').filter { it.isNotEmpty() },
+        worldBookIds = com.bucket.data.worldinfo.csvIds(entity.worldBookIds),
         customFields = parseCustomFields(d(entity.customFields)),
         personaId = entity.personaId,
         folderId = entity.folderId,
@@ -180,6 +195,7 @@ class TransferRepository(
                 customFields = e(JsonArray(card.customFields).toString()),
                 personaId = card.personaId,
                 folderId = folderId,
+                worldBookIds = com.bucket.data.worldinfo.idsCsv(card.worldBookIds),
             ),
         )
     }
@@ -188,6 +204,21 @@ class TransferRepository(
         dao.upsertLorebook(LorebookEntity(id, fileName))
         dao.deleteLorebookEntries(id)
         dao.insertLorebookEntries(entries.mapIndexed { i, text -> LorebookEntryEntity(lorebookId = id, entryIndex = i, text = e(text)) })
+    }
+
+    internal suspend fun saveWorldBook(book: WorldBook) {
+        val now = System.currentTimeMillis()
+        db.withTransaction {
+            dao.upsertWorldBook(WorldBookEntity(book.id, book.name.trim().ifEmpty { "World Info" }, now, now))
+            dao.deleteWorldEntries(book.id)
+            if (book.entries.isNotEmpty()) {
+                dao.insertWorldEntries(
+                    book.entries.mapIndexed { i, entry ->
+                        WorldEntryEntity(worldBookId = book.id, entryIndex = i, data = e(WorldInfoJson.entryToJson(entry).toString()))
+                    },
+                )
+            }
+        }
     }
 
     internal fun saveIcon(fileName: String, bytes: ByteArray): String? = runCatching {

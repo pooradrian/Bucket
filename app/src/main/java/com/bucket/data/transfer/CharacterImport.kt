@@ -3,9 +3,10 @@ package com.bucket.data.transfer
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.util.zip.GZIPInputStream
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 
-enum class TransferFormat { CCV1, CCV2, BUK, PERCHANCE, LOREBOOK }
+enum class TransferFormat { CCV1, CCV2, BUK, PERCHANCE, LOREBOOK, WORLDINFO }
 
 data class CardImport(val character: ImportedCharacter, val format: TransferFormat, val png: ByteArray? = null)
 
@@ -27,6 +28,7 @@ object CharacterImport {
         val json = runCatching { parseJson(text) as? JsonObject }.getOrNull()
             ?: throw IllegalArgumentException("Unrecognized file format")
         if (json.str("formatName") == "dexie" && json.obj("data")?.get("tables").jsTruthy()) return TransferFormat.PERCHANCE
+        if (json["entries"] is JsonObject || json["entries"] is JsonArray) return TransferFormat.WORLDINFO
         if (json.str("spec")?.startsWith("chara_card_v") == true) return TransferFormat.CCV2
         if (json["name"].jsTruthy() || json["first_mes"].jsTruthy() || json["description"].jsTruthy()) return TransferFormat.CCV1
         throw IllegalArgumentException("Unrecognized file format")

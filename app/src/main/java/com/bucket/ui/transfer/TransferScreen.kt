@@ -141,6 +141,10 @@ fun TransferScreen(container: AppContainer, onBack: () -> Unit, onCrashBackups: 
                         val s = withContext(Dispatchers.IO) { container.transfer.importLorebook(bytes, fileName) }
                         dialog = "Import Complete" to "Imported lorebook \"${s.fileName}\" with ${s.entries} entries"
                     }
+                    TransferFormat.WORLDINFO -> {
+                        val s = withContext(Dispatchers.IO) { container.worldInfo.importStJson(bytes, fileName) }
+                        dialog = "Import Complete" to "Imported world book \"${s.name}\" with ${s.entryCount} entries"
+                    }
                     TransferFormat.CCV1, TransferFormat.CCV2 -> {
                         val s = withContext(Dispatchers.IO) { container.transfer.importCard(bytes, fileName) }
                         val kind = if (s.format == TransferFormat.CCV1) "Character Card V1" else "Character Card V2"
@@ -221,7 +225,7 @@ fun TransferScreen(container: AppContainer, onBack: () -> Unit, onCrashBackups: 
             BackBar(onBack)
             BucketCard(Modifier.pressable { picker.launch(arrayOf("*/*")) }) {
                 CardTitle("Import")
-                CardSubtitle("Character Card V1/V2 (.json, .png), .buk (saves and runtime modules), Perchance exports, and .txt lorebooks")
+                CardSubtitle("Character Card V1/V2 (.json, .png), .buk (saves and runtime modules), Perchance exports, .txt lorebooks, and SillyTavern world info .json files")
             }
             BucketCard(Modifier.pressable(::openExport)) {
                 CardTitle("Export")
@@ -357,6 +361,7 @@ private fun displayName(ctx: Context, uri: Uri): String {
 private fun bukMessage(s: BukSummary): String = buildString {
     append("Imported ${s.characters} characters")
     if (s.lorebooks > 0) append(", ${s.lorebooks} lorebooks")
+    if (s.worldBooks > 0) append(", ${s.worldBooks} world books")
     if (s.sessions > 0) append(", ${s.sessions} chat sessions")
     if (s.groups > 0) append(", ${s.groups} group chats")
     if (s.quickCharacters > 0) append(", ${s.quickCharacters} quick characters")

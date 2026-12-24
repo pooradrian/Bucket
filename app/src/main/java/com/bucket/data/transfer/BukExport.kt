@@ -1,5 +1,6 @@
 package com.bucket.data.transfer
 
+import android.util.Log
 import com.bucket.data.chat.VariantCodec
 import com.bucket.data.crypto.FieldCrypto
 import com.bucket.data.db.BucketDatabase
@@ -7,9 +8,12 @@ import com.bucket.data.db.ChatMessageEntity
 import com.bucket.data.db.ChatSessionEntity
 import com.bucket.data.db.QuickCharacterEntity
 import com.bucket.data.prompt.RegexScriptStore
+import com.bucket.data.worldinfo.WorldBook
+import com.bucket.data.worldinfo.WorldInfoJson
 import com.bucket.prompt.RegexScripts
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -31,7 +35,10 @@ internal class BukExporter(
         if (options.includeSettings) writeConfig(zip)
         writeCharacters(zip, chars)
         writeFolders(zip, chars, options.folderIds)
-        if (options.includeLorebooks) writeLorebooks(zip)
+        if (options.includeLorebooks) {
+            writeLorebooks(zip)
+            writeWorldInfo(zip)
+        }
         if (options.groupIds.isNotEmpty()) writeGroups(zip, options.groupIds)
         if (options.includeChats) writeChats(zip, options)
         options.extraFiles.forEach { (name, bytes) -> zip.add(name, bytes) }
@@ -51,7 +58,7 @@ internal class BukExporter(
 
     private fun writeCharacters(zip: BucketZip.Writer, chars: List<FullCharacter>) {
         for (c in chars) {
-            val json = CharacterCardSchema.serializeV2(c.card(), c.lorebookIds, c.customFields, c.personaId)
+            val json = CharacterCardSchema.serializeV2(c.card(), c.lorebookIds, c.customFields, c.personaId, c.worldBookIds)
             zip.addText("characters/${c.id}.json", pretty(json))
         }
         for (c in chars) {
@@ -89,6 +96,24 @@ internal class BukExporter(
                 }
             }
             zip.addText("lorebooks/${TransferRepository.lorebookExportName(lorebook.fileName)}", pretty(json))
+        }
+    }
+
+    private suspend fun writeWorldInfo(zip: BucketZip.Writer) {
+        for (book in dao.worldBooks()) {
+            val entries = dao.worldEntries(book.id).mapNotNull { row ->
+                runCatching {
+                    WorldInfoJson.entryFromJson(Json.parseToJsonElement(crypto.decrypt(row.data)))
+                }.onFailure { Log.w(TransferRepository.TAG, "Skipped world entry ${row.id} while exporting", it) }.getOrNull()
+            }
+            val world = WorldInfoJson.bookToJson(WorldBook(book.id, book.name, entries))
+            val json = buildJsonObject {
+                put("id", book.id)
+                put("name", book.name)
+                put("world", world)
+            }
+            val safe = book.name.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim().ifEmpty { "world" } + ".json"
+            zip.addText("worldinfo/$safe", pretty(json))
         }
     }
 

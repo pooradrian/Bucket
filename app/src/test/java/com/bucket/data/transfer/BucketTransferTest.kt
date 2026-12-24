@@ -75,6 +75,11 @@ class BucketTransferTest {
             TransferFormat.PERCHANCE,
             CharacterImport.detect("""{"formatName":"dexie","data":{"tables":[]}}""".toByteArray(), "export.json"),
         )
+        assertEquals(
+            TransferFormat.WORLDINFO,
+            CharacterImport.detect("""{"name":"Lore","entries":{"0":{"uid":0,"key":["a"],"content":"b"}}}""".toByteArray(), "lore.json"),
+        )
+        assertEquals(TransferFormat.WORLDINFO, CharacterImport.detect("""{"entries":[]}""".toByteArray(), "lore.json"))
     }
 
     @Test fun rejectsUnknownFormat() {

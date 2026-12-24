@@ -31,7 +31,7 @@ enum class RegexPlacement(val value: Int) {
 }
 
 /** Which pass is running: the stored text, the display, or the outgoing prompt. */
-enum class RegexMode { Source, Display, Prompt }
+enum class RegexMode { Source, Display, Prompt, PromptRender }
 
 data class RegexScript(
     val id: String,
@@ -130,6 +130,7 @@ object RegexEngine {
             RegexMode.Source -> !markdownOnly && !promptOnly
             RegexMode.Display -> markdownOnly && !promptOnly
             RegexMode.Prompt -> promptOnly
+            RegexMode.PromptRender -> !markdownOnly
         }
     }
 

@@ -10,6 +10,8 @@ import com.bucket.data.db.GroupChatEntity
 import com.bucket.data.db.GroupChatMemberEntity
 import com.bucket.data.db.LorebookEntity
 import com.bucket.data.db.LorebookEntryEntity
+import com.bucket.data.worldinfo.csvIds
+import com.bucket.data.worldinfo.idsCsv
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.json.Json
@@ -28,6 +30,7 @@ data class EditableCharacter(
     val exampleMessages: String = "",
     val writingStyle: String = "",
     val lorebookIds: List<String> = emptyList(),
+    val worldBookIds: List<String> = emptyList(),
     val icon: String = "",
     val personaId: String = "",
     val folderId: String = "",
@@ -65,6 +68,7 @@ class LibraryRepository(private val db: BucketDatabase, private val crypto: Fiel
             exampleMessages = d(e.exampleMessages),
             writingStyle = if (style != null) fieldValue(style) else d(e.writingStyle),
             lorebookIds = e.lorebookId.split(',').filter { it.isNotEmpty() },
+            worldBookIds = csvIds(e.worldBookIds),
             icon = e.icon,
             personaId = e.personaId,
             folderId = e.folderId,
@@ -94,6 +98,7 @@ class LibraryRepository(private val db: BucketDatabase, private val crypto: Fiel
                 customFields = crypto.encrypt(JsonArray(custom).toString()),
                 personaId = c.personaId,
                 folderId = c.folderId,
+                worldBookIds = idsCsv(c.worldBookIds),
             ),
         )
     }
@@ -137,6 +142,8 @@ class LibraryRepository(private val db: BucketDatabase, private val crypto: Fiel
         val orphaned = dao.attachmentsOfSessions(sessions)
         db.withTransaction {
             dao.deleteQuickCharactersOfSessions(sessions)
+            dao.deleteMemoriesForScopes(sessions.map { "session:$it" })
+            dao.deleteKv(sessions.flatMap(::memoryKeys))
             dao.deleteMessagesOfSessions(sessions)
             dao.deleteSessions(sessions)
             dao.deleteMembersOfGroup(id)
@@ -173,7 +180,7 @@ class LibraryRepository(private val db: BucketDatabase, private val crypto: Fiel
     }
 
     private fun memoryKeys(sessionId: String) =
-        listOf("memorySeq:$sessionId", "memoryQueries:$sessionId", "memoryBackfillAsked:$sessionId")
+        listOf("memorySeq:$sessionId", "memoryQueries:$sessionId", "memoryBackfillAsked:$sessionId", "worldInfoChat:$sessionId")
 
     companion object {
         const val WRITING_STYLE = "writingStyle"

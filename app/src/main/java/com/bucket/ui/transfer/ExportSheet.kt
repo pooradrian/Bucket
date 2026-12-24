@@ -74,7 +74,7 @@ internal fun ExportSheet(
                 Hint("Custom fields (e.g. Writing Style) are stored in this .buk file but can only be read by Bucket. Importing this file into any other app will lose them.")
                 SectionLabel("Include")
                 ToggleRow("Settings", includeSettings) { onSettings(!includeSettings) }
-                ToggleRow("Lorebooks", includeLorebooks) { onLorebooks(!includeLorebooks) }
+                ToggleRow("Lorebooks & World Info", includeLorebooks) { onLorebooks(!includeLorebooks) }
                 ToggleRow("Chat History", includeChats) { onChats(!includeChats) }
             }
             if (format != null) {

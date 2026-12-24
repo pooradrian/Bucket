@@ -23,8 +23,11 @@ import com.bucket.data.rag.memoryRagConfig
 import com.bucket.data.rag.memoryScopeId
 import com.bucket.data.rag.rankLorebookEntries
 import com.bucket.data.rag.rankMemories
+import com.bucket.data.worldinfo.WorldInfoChatState
 import com.bucket.prompt.PromptConfig
 import com.bucket.prompt.PromptEngine
+import com.bucket.prompt.WorldInfoScanner
+import com.bucket.prompt.WorldScanInput
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
@@ -139,6 +142,9 @@ object DebuggerEngine {
                 "provider.key" -> providerCommand(container, listOf("key") + rest, io)
                 "lorebooks" -> lorebooksCommand(container, io)
                 "lorebook" -> lorebookCommand(container, rest, io)
+                "worldbooks" -> worldBooksCommand(container, io)
+                "worldbook" -> worldBookCommand(container, rest, io)
+                "worldscan" -> worldScanCommand(container, rest, io)
                 "embed" -> embedCommand(container, rest, io)
                 "rag" -> ragCommand(container, rest, io)
                 "mem" -> memCommand(container, rest, io)
@@ -640,6 +646,82 @@ object DebuggerEngine {
         io.log(DebuggerLogType.Output, "${lb.fileName} (${entries.size} entries):\n${lines.joinToString("\n")}")
     }
 
+    private suspend fun worldBooksCommand(container: AppContainer, io: DebuggerIO) {
+        val list = container.worldInfo.observeSummaries().first()
+        if (list.isEmpty()) return io.log(DebuggerLogType.Info, "No world books found.")
+        io.log(
+            DebuggerLogType.Output,
+            "World books (${list.size}):\n" + list.joinToString("\n") { "  [${it.id}] ${it.name} — ${it.entryCount} entries" },
+        )
+    }
+
+    private suspend fun worldBookCommand(container: AppContainer, rest: List<String>, io: DebuggerIO) {
+        val query = rest.joinToString(" ").trim()
+        if (query.isEmpty()) return io.log(DebuggerLogType.Error, "Usage: worldbook <id|name>")
+        val summaries = container.worldInfo.observeSummaries().first()
+        val match = summaries.firstOrNull { it.id == query } ?: run {
+            val byName = summaries.filter { it.name.equals(query, ignoreCase = true) }
+            when {
+                byName.size == 1 -> byName[0]
+                byName.size > 1 -> return io.log(DebuggerLogType.Error, "${byName.size} world books are named \"$query\"; use an id")
+                else -> return io.log(DebuggerLogType.Error, "World book \"$query\" not found (exact id or name)")
+            }
+        }
+        val book = container.worldInfo.loadBook(match.id)
+            ?: return io.log(DebuggerLogType.Error, "World book \"$query\" not found.")
+        val lines = book.entries.map { e ->
+            val flags = buildList {
+                if (e.disabled) add("disabled")
+                add(e.position.name)
+                if (e.constant) add("constant") else if (e.keys.isNotEmpty()) add("keys=${e.keys.joinToString("|")}")
+                if (e.position == com.bucket.data.worldinfo.WorldPosition.AtDepth) add("depth=${e.depth}/${e.role.name}")
+                if (e.position == com.bucket.data.worldinfo.WorldPosition.Outlet) add("outlet=${e.outlet()}")
+                if (e.group.isNotEmpty()) add("group=${e.group}")
+            }.joinToString(" · ")
+            "  [${e.uid}] ${e.comment.ifEmpty { "(untitled)" }} — $flags"
+        }
+        io.log(DebuggerLogType.Output, "${book.name} (${book.entries.size} entries):\n${lines.joinToString("\n")}")
+    }
+
+    private suspend fun worldScanCommand(container: AppContainer, rest: List<String>, io: DebuggerIO) {
+        val query = rest.firstOrNull()
+        val message = rest.drop(1).joinToString(" ").trim()
+        if (query.isNullOrEmpty() || message.isEmpty()) {
+            io.log(DebuggerLogType.Error, "Usage: worldscan <id|name> <message>")
+            return
+        }
+        val character = findCharacter(container, query)
+            ?: return io.log(DebuggerLogType.Error, "Character \"$query\" not found.")
+        val config = container.prompts.load()
+        val books = container.worldInfo.loadBooks(character.worldBookIds)
+        if (books.isEmpty()) return io.log(DebuggerLogType.Info, "No world books are linked to ${character.name}.")
+        val session = container.db.transferDao().sessionsForCharacter(character.id).firstOrNull()
+        val state = session?.let { container.worldChat.load(it.id) } ?: WorldInfoChatState()
+        val personaId = character.personaId.ifEmpty { config.activePersonaId.orEmpty() }
+        val userName = config.personas.firstOrNull { it.id == personaId }?.name?.takeIf { it.isNotBlank() } ?: "User"
+        val scan = WorldInfoScanner.scan(
+            WorldScanInput(
+                history = emptyList(),
+                userMessage = message,
+                books = books,
+                settings = config.worldInfoSettings(),
+                chatState = state,
+                charName = character.name,
+                userName = userName,
+                seed = message.hashCode().toLong(),
+            ),
+        )
+        val lines = scan.trace.map { t ->
+            val mark = if (t.activated) "✓" else "·"
+            val keys = if (t.matchedKeys.isNotEmpty()) " [${t.matchedKeys.joinToString(",")}]" else ""
+            "  $mark [${t.bookId}:${t.entry.uid}] ${t.entry.comment.ifEmpty { "(untitled)" }} — ${t.reason}$keys · ${t.tokens}tok"
+        }
+        io.log(
+            DebuggerLogType.Output,
+            "Scan for ${character.name} (turn ${state.turn + 1}, ${books.size} books, ${scan.activated.size} activated):\n${lines.joinToString("\n")}",
+        )
+    }
+
     private suspend fun embedCommand(container: AppContainer, rest: List<String>, io: DebuggerIO) {
         val text = rest.joinToString(" ").ifEmpty { "The quick brown fox jumps over the lazy dog." }
         val config = container.prompts.load()
@@ -1116,6 +1198,7 @@ object DebuggerEngine {
             "db" -> DB_HELP_TEXT
             "provider" -> PROVIDER_HELP
             "lorebook" -> LOREBOOK_HELP
+            "worldbook", "worldbooks", "worldscan" -> WORLD_HELP
             "rag", "embed" -> RAG_HELP
             "char", "chars" -> CHAR_EDIT_HELP
             "group", "groups", "folder" -> GROUP_HELP
@@ -1144,6 +1227,11 @@ object DebuggerEngine {
     private const val LOREBOOK_HELP = """Lorebook Commands:
   lorebooks                         List all lorebooks
   lorebook <id>                     Show lorebook entries"""
+
+    private const val WORLD_HELP = """World Info Commands:
+  worldbooks                        List all world books
+  worldbook <id|exact name>         Show world book entries
+  worldscan <char id|name> <text>   Run the World Info scan for a character (no LLM call)"""
 
     private val RAG_HELP = """RAG / Embedding Commands:
   embed [text]                      Test embeddings (API or on-device); shows model, dims and latency
@@ -1188,7 +1276,7 @@ object DebuggerEngine {
   mem.clear <scope>                 Delete every memory in a scope"""
 
     private val GENERAL_HELP = """General:
-  help [topic]                      Show help (db, provider, lorebook, rag, char, group, msg, settings, mem)
+  help [topic]                      Show help (db, provider, lorebook, worldbook, rag, char, group, msg, settings, mem)
   verbose [on|off]                  Toggle HTTP request logging
   test [--verbose]                  Diagnose API connection
   clear                             Clear terminal output
@@ -1205,7 +1293,7 @@ Providers & Config:
   providers / provider.active / provider.key <id>
   config / config.set <key> <value>
   storage <key> / storage.set <key> <value> / storage.keys
-  lorebooks / lorebook <id>
+  lorebooks / lorebook <id> / worldbooks / worldbook <id|name> / worldscan <char> <text>
   embed [text] / rag <id> <query> / mem [sub]
 
 Theme & Tools:

@@ -46,6 +46,23 @@ class CharacterCardTest {
         assertEquals("terse", card.writingStyle())
     }
 
+    @Test fun v2ReadsCharacterBookAsWorldBook() {
+        val card = CharacterCardSchema.parseV2(
+            json(
+                """{"spec":"chara_card_v2","data":{"name":"Kai",
+                   "character_book":{"entries":[{"keys":["dragon"],"content":"Dragons fly.",
+                     "enabled":true,"insertion_order":5,"position":"after_char"}]},
+                   "extensions":{"bucket":{"worldBookIds":["wb1"]}}}}""",
+            ),
+        )
+        assertEquals(listOf("wb1"), card.worldBookIds)
+        val book = card.characterBook!!
+        assertEquals("Kai", book.name)
+        assertEquals(listOf("dragon"), book.entries.single().keys)
+        assertEquals("Dragons fly.", book.entries.single().content)
+        assertEquals(5, book.entries.single().order)
+    }
+
     @Test fun v2FallsBackToSingleLorebookIdAndFlatShape() {
         val card = CharacterCardSchema.parseV2(
             json("""{"name":"Flat","extensions":{"lorebookId":"one"}}"""),
@@ -81,12 +98,13 @@ class CharacterCardTest {
         val fields = listOf<kotlinx.serialization.json.JsonElement>(
             JsonObject(mapOf("id" to JsonPrimitive("writingStyle"), "value" to JsonPrimitive("poetic"))),
         )
-        val out = CharacterCardSchema.serializeV2(character(), listOf("lb"), fields, "persona")
+        val out = CharacterCardSchema.serializeV2(character(), listOf("lb"), fields, "persona", listOf("wb"))
         val ext = out["data"]!!.jsonObject["extensions"]!!.jsonObject
         assertEquals(listOf("lb"), ext["lorebookIds"]!!.jsonArray.map { it.jsonPrimitive.content })
         val bucket = ext["bucket"]!!.jsonObject
         assertEquals("persona", bucket["personaId"]!!.jsonPrimitive.content)
         assertEquals(1, bucket["customFields"]!!.jsonArray.size)
+        assertEquals(listOf("wb"), bucket["worldBookIds"]!!.jsonArray.map { it.jsonPrimitive.content })
     }
 
     @Test fun serializeV3WrapsTheSameData() {
