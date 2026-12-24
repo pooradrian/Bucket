@@ -58,8 +58,10 @@ object WorldInfoPrompt {
         outlets: Map<String, String>,
         scripts: List<RegexScript>,
         original: String?,
+        macro: MacroContext? = null,
     ): String {
-        var content = expandMinimalMacros(entry.content, charName, userName, outlets, original)
+        var content = if (macro != null) MacroEngine.expand(entry.content, macro.withOutlets(outlets))
+        else expandMinimalMacros(entry.content, charName, userName, outlets, original)
         if (scripts.isNotEmpty() && content.isNotEmpty()) {
             val depth = if (entry.position == WorldPosition.AtDepth) entry.depth else 0
             content = RegexEngine.apply(content, scripts, RegexPlacement.WorldInfo, depth, RegexMode.PromptRender)
@@ -75,8 +77,9 @@ object WorldInfoPrompt {
         outlets: Map<String, String> = emptyMap(),
         scripts: List<RegexScript> = emptyList(),
         original: String? = null,
+        macro: MacroContext? = null,
     ): WorldInjection? {
-        val content = renderContent(entry, charName, userName, outlets, scripts, original)
+        val content = renderContent(entry, charName, userName, outlets, scripts, original, macro)
         if (content.isEmpty()) return null
         return WorldInjection(
             position = entry.position,
@@ -94,6 +97,7 @@ object WorldInfoPrompt {
         charName: String,
         userName: String,
         scripts: List<RegexScript> = emptyList(),
+        macro: MacroContext? = null,
     ): WorldInjections {
         if (activated.isEmpty()) return WorldInjections()
         val outletEntries = activated.filter { it.second.position == WorldPosition.Outlet }
@@ -102,13 +106,13 @@ object WorldInfoPrompt {
         for ((_, entry) in outletEntries) {
             val name = entry.outlet().trim()
             if (name.isEmpty()) continue
-            val content = renderContent(entry, charName, userName, emptyMap(), scripts, null)
+            val content = renderContent(entry, charName, userName, emptyMap(), scripts, null, macro)
             if (content.isNotEmpty()) outletLists.getOrPut(name) { mutableListOf() } += content
         }
         val outlets = outletLists.mapValues { (_, list) -> list.joinToString("\n") }
         val entries = activated.mapNotNull { (bookId, entry) ->
             if (entry.position == WorldPosition.Outlet) return@mapNotNull null
-            val content = renderContent(entry, charName, userName, outlets, scripts, null)
+            val content = renderContent(entry, charName, userName, outlets, scripts, null, macro)
             if (content.isEmpty()) return@mapNotNull null
             WorldInjection(
                 position = entry.position,

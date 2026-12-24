@@ -375,7 +375,7 @@ class ChatRepository(private val db: BucketDatabase, private val crypto: FieldCr
         db.withTransaction {
             dao.deleteUnstarredQuickCharacters(id)
             dao.deleteMemoriesForScope("session:$id")
-            dao.deleteKv(listOf("memorySeq:$id", "memoryQueries:$id", "memoryBackfillAsked:$id", "worldInfoChat:$id"))
+            dao.deleteKv(listOf("memorySeq:$id", "memoryQueries:$id", "memoryBackfillAsked:$id", "worldInfoChat:$id", "macroVars:$id"))
             dao.deleteMessagesOfSession(id)
             dao.deleteSession(id)
         }

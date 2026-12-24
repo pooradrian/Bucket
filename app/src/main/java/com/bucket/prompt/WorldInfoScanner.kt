@@ -18,6 +18,7 @@ data class WorldScanInput(
     val charName: String,
     val userName: String,
     val seed: Long,
+    val macroContext: MacroContext? = null,
 )
 
 data class WorldScanEntryResult(
@@ -95,7 +96,9 @@ object WorldInfoScanner {
         }
         val tokenCache = HashMap<String, Int>()
         fun tokensOf(flatEntry: FlatEntry): Int = tokenCache.getOrPut(flatEntry.key) {
-            val expanded = WorldInfoPrompt.expandMinimalMacros(flatEntry.entry.content, input.charName, input.userName)
+            val macro = input.macroContext
+            val expanded = if (macro != null) MacroEngine.expand(flatEntry.entry.content, macro.copyForReadonly())
+            else WorldInfoPrompt.expandMinimalMacros(flatEntry.entry.content, input.charName, input.userName)
             PromptEngine.estimateTokens(expanded)
         }
 

@@ -31,7 +31,7 @@ import com.bucket.ui.theme.Bucket
 import java.util.UUID
 import kotlinx.serialization.json.JsonPrimitive
 
-internal enum class PromptSection { Presets, System, Placeholders, History, Displacement }
+internal enum class PromptSection { Presets, System, Placeholders, History, Displacement, AuthorNote, Sections }
 
 @Composable
 internal fun PromptSettings(
@@ -44,6 +44,14 @@ internal fun PromptSettings(
         PromptSection.Presets -> ModelPresetsView(config, onChange)
         PromptSection.System -> {
             val activePreset = config.modelPresets.firstOrNull { it.id == config.activeModelPresetId }
+            BoolToggle(
+                label = "Full SillyTavern macro engine",
+                note = "Expand {{char}}, {{user}}, {{date}}, {{random}}, {{roll}}, {{setvar}}/{{getvar}} and other {{...}} macros in the legacy prefix, suffix, quick character prompt and character fields. Off keeps the 1.x prompt byte-identical.",
+                value = config.macroEngineEnabled,
+            ) { onChange(config.withElements(PromptConfig.MACRO_ENGINE to JsonPrimitive(it))) }
+            if (config.promptLayout.enabled) {
+                MutedNote("Custom prompt sections are enabled. Prefix and Suffix below are ignored; edit sections in Prompt Sections.")
+            }
             if (activePreset != null) {
                 MutedNote("Controlled by the \"${activePreset.model}\" preset. Edit it in Model Presets to change these instructions.")
             } else {
@@ -81,7 +89,7 @@ internal fun PromptSettings(
         PromptSection.Placeholders -> {
             Text("Available Placeholders", color = c.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(bottom = 10.dp))
             var lastGroup = ""
-            for (p in PromptConfig.PLACEHOLDERS) {
+            for (p in PromptConfig.PLACEHOLDERS + PromptConfig.MACRO_PLACEHOLDERS) {
                 if (p.group != lastGroup) {
                     lastGroup = p.group
                     SettingsSectionHeader(p.group)
@@ -159,6 +167,51 @@ internal fun PromptSettings(
                 multiline = true,
             ) { onChange(config.with("wordDisplacements" to it)) }
         }
+        PromptSection.AuthorNote -> {
+            SettingsSectionHeader("Author's Note")
+            BoolToggle(
+                label = "Enable Author's Note",
+                note = "Insert a note into the conversation at a chosen depth and role",
+                value = config.authorNoteEnabled,
+            ) { onChange(config.withAuthorNote(enabled = it)) }
+            if (config.authorNoteEnabled) {
+                SettingsTextField(
+                    label = "Author's Note",
+                    value = config.authorNoteText,
+                    placeholder = "Keep the tone tense and keep the scene moving.",
+                    note = "Supports \$PLACEHOLDERS\$ and {{...}} macros.",
+                    multiline = true,
+                    capitalization = KeyboardCapitalization.Sentences,
+                ) { onChange(config.withAuthorNote(text = it)) }
+                var depthText by remember { mutableStateOf(config.authorNoteDepth.toString()) }
+                SettingsTextField(
+                    label = "Depth",
+                    value = depthText,
+                    placeholder = "4",
+                    note = "0 = after the latest message; 1 = before the latest message; N = before the Nth message from the end",
+                    numeric = true,
+                ) { raw ->
+                    depthText = raw
+                    raw.trim().toIntOrNull()?.let { onChange(config.withAuthorNote(depth = it.coerceAtLeast(0))) }
+                }
+                OptionRow(
+                    label = "Role",
+                    options = listOf("system" to "System", "user" to "User", "assistant" to "Assistant"),
+                    value = config.authorNoteRole,
+                    onChange = { onChange(config.withAuthorNote(role = it)) },
+                )
+            }
+            SettingsSectionHeader("Post-History Instructions")
+            SettingsTextField(
+                label = "Post-History Instructions",
+                value = config.postHistoryInstructions,
+                placeholder = "Stay in character. Write only the next reply.",
+                note = "Sent as a system message after the chat history and the current user turn. Supports \$PLACEHOLDERS\$ and {{...}} macros. In custom prompt sections, sections placed after Chat History are also sent post-history.",
+                multiline = true,
+                capitalization = KeyboardCapitalization.Sentences,
+            ) { onChange(config.withPostHistory(it)) }
+        }
+        PromptSection.Sections -> Unit
     }
 }
 

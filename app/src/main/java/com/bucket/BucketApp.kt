@@ -14,6 +14,7 @@ import com.bucket.data.crash.EventLogger
 import com.bucket.data.crypto.SecretStore
 import com.bucket.debug.UsbDebugBridge
 import com.bucket.data.db.KvEntity
+import com.bucket.data.prompt.MacroVarStore
 import com.bucket.data.prompt.PromptConfigStore
 import com.bucket.data.prompt.PromptKv
 import com.bucket.data.prompt.RegexScriptStore
@@ -88,12 +89,13 @@ class AppContainer(
     val memories = MemoryRepository(db, crypto, embedder, endpoint, attachments)
     val worldInfo = WorldInfoRepository(db, crypto)
     val worldChat = WorldInfoChatStateStore(db.kvDao())
+    val macroVars = MacroVarStore(db.kvDao())
     val summarizer = Summarizer(chats, endpoint, attachments)
     val settingsStore = SettingsStore(db.kvDao(), onLog = { type, stats -> events.log(type, stats) })
     val appLock = AppLockManager(appContext)
     val notifier = ReplyNotifier(appContext)
     val generation = GenerationEngine(
-        appScope, chats, providers, prompts, regexScripts, endpoint, embedder, memories, summarizer, worldInfo, worldChat,
+        appScope, chats, providers, prompts, regexScripts, endpoint, embedder, memories, summarizer, worldInfo, worldChat, macroVars,
         onReplySaved = { appScope.launch { notifier.notifyReply(settingsStore.load()) } },
         onLog = { type, stats -> events.log(type, stats) },
     )

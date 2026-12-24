@@ -180,7 +180,7 @@ class LibraryRepository(private val db: BucketDatabase, private val crypto: Fiel
     }
 
     private fun memoryKeys(sessionId: String) =
-        listOf("memorySeq:$sessionId", "memoryQueries:$sessionId", "memoryBackfillAsked:$sessionId", "worldInfoChat:$sessionId")
+        listOf("memorySeq:$sessionId", "memoryQueries:$sessionId", "memoryBackfillAsked:$sessionId", "worldInfoChat:$sessionId", "macroVars:$sessionId")
 
     companion object {
         const val WRITING_STYLE = "writingStyle"

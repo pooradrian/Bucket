@@ -55,6 +55,14 @@ class PromptConfig(val values: LinkedHashMap<String, JsonElement>) {
     val summarizationMaxSummaries get() = str("summarizationMaxSummaries")
     val summarizationModel get() = str("summarizationModel")
     val stripThinkingFromHistory get() = (values[STRIP_THINKING] as? JsonPrimitive)?.booleanOrNull == true
+    val macroEngineEnabled get() = boolValue(MACRO_ENGINE, false)
+    val authorNoteEnabled get() = boolValue(AUTHOR_NOTE_ENABLED, false)
+    val authorNoteText get() = str(AUTHOR_NOTE_TEXT)
+    val authorNoteDepth get() = intValue(AUTHOR_NOTE_DEPTH, 4).coerceAtLeast(0)
+    val authorNoteRole get() = str(AUTHOR_NOTE_ROLE).trim().lowercase().let { if (it in setOf("system", "user", "assistant")) it else "system" }
+    val postHistoryInstructions get() = str(POST_HISTORY_INSTRUCTIONS)
+    val promptLayout: PromptLayout
+        get() = PromptLayouts.parse(values[PROMPT_LAYOUT]) ?: PromptLayouts.default(this)
     val worldInfoEnabled get() = boolValue(WORLD_ENABLED, true)
     val worldInfoScanDepth get() = intValue(WORLD_SCAN_DEPTH, 2)
     val worldInfoBudgetTokens get() = intValue(WORLD_BUDGET_TOKENS, 4096)
@@ -79,6 +87,20 @@ class PromptConfig(val values: LinkedHashMap<String, JsonElement>) {
         WORLD_CASE_SENSITIVE to JsonPrimitive(s.caseSensitive),
         WORLD_MATCH_WHOLE_WORDS to JsonPrimitive(s.matchWholeWords),
     )
+
+    fun withPromptLayout(layout: PromptLayout): PromptConfig =
+        withElements(PROMPT_LAYOUT to PromptLayouts.toJson(layout))
+
+    fun withAuthorNote(enabled: Boolean = authorNoteEnabled, text: String = authorNoteText, depth: Int = authorNoteDepth, role: String = authorNoteRole): PromptConfig =
+        withElements(
+            AUTHOR_NOTE_ENABLED to JsonPrimitive(enabled),
+            AUTHOR_NOTE_TEXT to JsonPrimitive(text),
+            AUTHOR_NOTE_DEPTH to JsonPrimitive(depth.coerceAtLeast(0)),
+            AUTHOR_NOTE_ROLE to JsonPrimitive(PromptLayouts.normalizeRole(role)),
+        )
+
+    fun withPostHistory(instructions: String): PromptConfig =
+        withElements(POST_HISTORY_INSTRUCTIONS to JsonPrimitive(instructions))
 
     private fun boolValue(key: String, default: Boolean): Boolean {
         val p = values[key] as? JsonPrimitive ?: return default
@@ -252,6 +274,13 @@ class PromptConfig(val values: LinkedHashMap<String, JsonElement>) {
 
         /** 2.x-only key, absent from DEFAULT_VALUES so the stored 1.x shape doesn't change until it's toggled. */
         const val STRIP_THINKING = "stripThinkingFromHistory"
+        const val MACRO_ENGINE = "macroEngineEnabled"
+        const val AUTHOR_NOTE_ENABLED = "authorNoteEnabled"
+        const val AUTHOR_NOTE_TEXT = "authorNoteText"
+        const val AUTHOR_NOTE_DEPTH = "authorNoteDepth"
+        const val AUTHOR_NOTE_ROLE = "authorNoteRole"
+        const val POST_HISTORY_INSTRUCTIONS = "postHistoryInstructions"
+        const val PROMPT_LAYOUT = "promptLayout"
         const val WORLD_ENABLED = "worldInfoEnabled"
         const val WORLD_SCAN_DEPTH = "worldInfoScanDepth"
         const val WORLD_BUDGET_TOKENS = "worldInfoBudgetTokens"
@@ -298,6 +327,8 @@ ${'$'}CHARBLOCK${'$'}"""
             Placeholder("Old names, still supported", "\$SCENARIO\$", "Same as \$CHARSCENARIO\$"),
             Placeholder("Old names, still supported", "\$EXAMPLES\$", "Same as \$CHAREXAMPLES\$"),
         )
+
+        val MACRO_PLACEHOLDERS: List<Placeholder> = MacroEngine.MACROS.map { Placeholder("Macros", it.key, it.description) }
 
         /** Same key order as 1.x. */
         val DEFAULT_VALUES: Map<String, JsonElement> = linkedMapOf(

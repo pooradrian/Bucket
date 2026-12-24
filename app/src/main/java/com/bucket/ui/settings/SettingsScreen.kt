@@ -55,6 +55,8 @@ private enum class SettingsPage(val title: String) {
     PromptHistory("History & Summarization"),
     PromptDisplacement("Word Displacement"),
     PromptRegex("Regex Scripts"),
+    PromptSections("Prompt Sections"),
+    PromptAuthorNote("Author's Note"),
     Personas("Personas"),
     Lorebooks("Lorebooks & RAG"),
     LorebooksList("Lorebooks"),
@@ -94,6 +96,8 @@ private val SUB_MENUS: Map<SettingsPage, List<MenuEntry>> = mapOf(
         MenuEntry(SettingsPage.PromptHistory, "History & Summarization", "Context cutoff and summary limits"),
         MenuEntry(SettingsPage.PromptDisplacement, "Word Displacement", "Rewrite rules applied to replies"),
         MenuEntry(SettingsPage.PromptRegex, "Regex Scripts", "Find-and-replace rules for replies"),
+        MenuEntry(SettingsPage.PromptSections, "Prompt Sections", "Order, ST presets, and post-history injections"),
+        MenuEntry(SettingsPage.PromptAuthorNote, "Author's Note", "Depth and post-history injections"),
     ),
     SettingsPage.Lorebooks to listOf(
         MenuEntry(SettingsPage.LorebooksList, "Lorebooks", "Create, import, and edit lorebooks"),
@@ -265,6 +269,8 @@ fun SettingsScreen(
                         SettingsPage.PromptHistory -> PromptSettings(PromptSection.History, promptConfig, ::updatePrompt)
                         SettingsPage.PromptDisplacement -> PromptSettings(PromptSection.Displacement, promptConfig, ::updatePrompt)
                         SettingsPage.PromptRegex -> RegexSettings(container)
+                        SettingsPage.PromptSections -> PromptSectionsSettings(promptConfig, ::updatePrompt)
+                        SettingsPage.PromptAuthorNote -> PromptSettings(PromptSection.AuthorNote, promptConfig, ::updatePrompt)
                         SettingsPage.Personas -> PersonasSettings(promptConfig, promptLoaded, ::updatePrompt)
                         SettingsPage.LorebooksList -> LorebooksSettings(LorebooksSection.List, container, promptConfig, ::updatePrompt, openLorebookEditor)
                         SettingsPage.WorldInfo -> WorldInfoSettings(container, promptConfig, ::updatePrompt, openWorldBookEditor)

@@ -7,6 +7,7 @@ import com.bucket.data.chat.ChatRepository
 import com.bucket.data.chat.QuickCharacter
 import com.bucket.data.chat.ReplyVariant
 import com.bucket.data.chat.promptVisibleMessages
+import com.bucket.data.prompt.MacroVarStore
 import com.bucket.data.prompt.PromptConfigStore
 import com.bucket.data.prompt.RegexScriptStore
 import com.bucket.data.providers.ProviderRepository
@@ -26,6 +27,7 @@ import com.bucket.data.worldinfo.WorldInfoChatStateStore
 import com.bucket.data.worldinfo.WorldInfoRepository
 import com.bucket.prompt.Displacement
 import com.bucket.prompt.DisplacementRule
+import com.bucket.prompt.MacroContext
 import com.bucket.prompt.PromptEngine
 import com.bucket.prompt.RegexEngine
 import com.bucket.prompt.RegexMode
@@ -104,6 +106,7 @@ class GenerationEngine(
     private val summarizer: Summarizer,
     private val worldInfo: WorldInfoRepository,
     private val worldChat: WorldInfoChatStateStore,
+    private val macroVars: MacroVarStore,
     private val onReplySaved: () -> Unit = {},
     private val onLog: (String, Map<String, Any?>) -> Unit = { _, _ -> },
 ) {
@@ -331,6 +334,37 @@ class GenerationEngine(
             } catch (e: Exception) {
                 Log.w(TAG, "Failed to load world info chat state", e)
             }
+            val localVars = try { LinkedHashMap(macroVars.load(sessionId)) } catch (e: Exception) {
+                Log.w(TAG, "Failed to load macro variables", e)
+                LinkedHashMap()
+            }
+            val globalVars = try { LinkedHashMap(macroVars.loadGlobal()) } catch (e: Exception) {
+                Log.w(TAG, "Failed to load global macro variables", e)
+                LinkedHashMap()
+            }
+            val initialLocalVars = LinkedHashMap(localVars)
+            val initialGlobalVars = LinkedHashMap(globalVars)
+            val personaId = req.character.personaId.ifEmpty { config.activePersonaId.orEmpty() }
+            val activePersona = config.personas.firstOrNull { it.id == personaId }
+            val userName = activePersona?.name?.takeIf { it.isNotBlank() } ?: "User"
+            val turn = if (req.replaceMessageId != null) (worldState.turn - 1).coerceAtLeast(0) else worldState.turn
+            val macroContext = MacroContext(
+                charName = req.character.name,
+                userName = userName,
+                personaName = activePersona?.name.orEmpty(),
+                charDescription = req.character.description,
+                charPersonality = req.character.personality,
+                charScenario = req.character.scenario,
+                charExamples = req.character.exampleMessages,
+                chatId = sessionId,
+                turn = turn,
+                messages = visibleFull,
+                groups = members?.map { it.name }.orEmpty(),
+                vars = localVars,
+                globalVars = globalVars,
+                random = Random(seed xor sessionId.hashCode().toLong()),
+            )
+
             var worldScan: WorldScanResult? = null
             var worldInjections: WorldInjections? = null
             val worldBookIds = if (members != null) members.flatMap { it.worldBookIds }.distinct() else req.character.worldBookIds
@@ -338,13 +372,7 @@ class GenerationEngine(
                 try {
                     val books = worldInfo.loadBooks(worldBookIds)
                     if (books.isNotEmpty()) {
-                        val personaId = req.character.personaId.ifEmpty { config.activePersonaId.orEmpty() }
-                        val userName = config.personas.firstOrNull { it.id == personaId }?.name?.takeIf { it.isNotBlank() } ?: "User"
-                        val scanState = if (req.replaceMessageId != null) {
-                            worldState.copy(turn = (worldState.turn - 1).coerceAtLeast(0))
-                        } else {
-                            worldState
-                        }
+                        val scanState = if (req.replaceMessageId != null) worldState.copy(turn = turn) else worldState
                         val scan = WorldInfoScanner.scan(
                             WorldScanInput(
                                 history = visibleChat.map { it.toPrompt() },
@@ -355,12 +383,16 @@ class GenerationEngine(
                                 charName = req.character.name,
                                 userName = userName,
                                 seed = seed xor sessionId.hashCode().toLong(),
+                                macroContext = macroContext.takeIf { config.macroEngineEnabled },
                             ),
                         )
                         worldScan = scan
                         val activated = scan.activated.map { it.bookId to it.entry }
                         if (activated.isNotEmpty()) {
-                            val prepared = WorldInfoPrompt.prepareInjections(activated, req.character.name, userName, scripts)
+                            val prepared = WorldInfoPrompt.prepareInjections(
+                                activated, req.character.name, userName, scripts,
+                                macro = macroContext.takeIf { config.macroEngineEnabled },
+                            )
                             if (!prepared.isEmpty) worldInjections = prepared
                         }
                         onLog(
@@ -380,14 +412,14 @@ class GenerationEngine(
 
             val turns = if (members != null) {
                 val all = members.map { it.toPrompt() }
-                if (req.continueMode) PromptEngine.buildGroupContinuePrompt(all, parent, trimmed, config, memory = memoryContext, world = worldInjections)
-                else PromptEngine.buildGroupPrompt(all, parent, req.userText, trimmed, config, memory = memoryContext, world = worldInjections)
+                if (req.continueMode) PromptEngine.buildGroupContinuePrompt(all, parent, trimmed, config, memory = memoryContext, world = worldInjections, macro = macroContext)
+                else PromptEngine.buildGroupPrompt(all, parent, req.userText, trimmed, config, memory = memoryContext, world = worldInjections, macro = macroContext)
             } else if (qc != null) {
-                PromptEngine.buildQuickCharacterPrompt(qc.toPrompt(), parent, req.userText, visibleFull, config, req.continueMode, promptQcs, world = worldInjections)
+                PromptEngine.buildQuickCharacterPrompt(qc.toPrompt(), parent, req.userText, visibleFull, config, req.continueMode, promptQcs, world = worldInjections, macro = macroContext)
             } else if (req.continueMode) {
-                PromptEngine.buildContinuePrompt(parent, trimmed, config, lorebookContext, quickCharacters = promptQcs, memory = memoryContext, world = worldInjections)
+                PromptEngine.buildContinuePrompt(parent, trimmed, config, lorebookContext, quickCharacters = promptQcs, memory = memoryContext, world = worldInjections, macro = macroContext)
             } else {
-                PromptEngine.buildPrompt(parent, req.userText, trimmed, config, lorebookContext, quickCharacters = promptQcs, memory = memoryContext, world = worldInjections)
+                PromptEngine.buildPrompt(parent, req.userText, trimmed, config, lorebookContext, quickCharacters = promptQcs, memory = memoryContext, world = worldInjections, macro = macroContext)
             }
             val attachedTurns = PromptEngine.withLatestAttachments(turns, full, req.userText)
             val built = endpoint.buildRequest(
@@ -431,6 +463,12 @@ class GenerationEngine(
                 if (split.hasThinking && !split.open) thinkingMs = result.totalMs
             }
             val savedId = save(content, Endpoint.serializeRequest(result.request, ragInfo), thinkingMs)
+            try {
+                if (localVars != initialLocalVars) macroVars.save(sessionId, localVars)
+                if (globalVars != initialGlobalVars) macroVars.saveGlobal(globalVars)
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to save macro variables", e)
+            }
             if (req.replaceMessageId == null) {
                 val fired = worldScan?.lastFired
                 try {
